@@ -60,20 +60,48 @@ instead call that target. The override target can then run the command with
 additional options, or run entirely different commands instead. See
 examples below.
 
+As of B<debhelper> version B<13.25>, override targets (but not other hook
+targets) can use the B<$(DH_OVERRIDDEN_COMMAND)> makefile variable to run
+the command being overridden exactly as it was. This can be useful if you
+want to add extra options like:
+
+    # These examples require debhelper/13.25 or later
+    override_dh_auto_configure:
+        $(DH_OVERRIDDEN_COMMAND) -- --with-foo --with-bar
+
+    override_dh_auto_test:
+        fakeroot $(DH_OVERRIDDEN_COMMAND)
+
+Note this variable is only useful if you want to run the original command
+with something extra. If you just want to run the original command with
+no changes, use B<execute_before_dh_foo> or/and B<execute_after_dh_foo>
+instead.
+
+Be careful with this variable. In older versions of B<debhelper>, the
+variable is unset, which will cause it to expand to nothing. Depending
+on what else is on the line, this may not cause a failure where you
+expect it.
+
+Additionally, be careful with typos. English has a grammatical
+irregularity here, where B<override> has one B<d> (target name; imperative)
+whereas the B<OVERRIDDEN> has two B<D>s (variable name; past particle).
+It is unfortunate and confusing, but that is how English grammar works.
+
 =head2 Architecture dependent/independent override and hook targets
 
 The override and hook targets can also be defined to run only
 when building architecture dependent or architecture independent
 packages. Use targets with names like B<override_>I<dh_command>B<-arch>
-and B<execute_after>I<dh_command>B<-indep>.
+and B<execute_after_>I<dh_command>B<-indep>.
 
 This feature is available since debhelper 8.9.7 (for override targets)
 and 12.8 (for hook targets).
 
 =head2 Completely empty targets
 
-As a special optimization, B<dh> will skip a target if it is completely empty.
-This is mostly useful for override targets, where the command will simply be
+As a special optimization, B<dh> will skip a target if it is
+completely empty and does not depend on any other target.  This is
+mostly useful for override targets, where the command will simply be
 skipped without the overhead of invoking a dummy target.
 
 Note that the target has to be completely empty for this to work:
@@ -90,8 +118,48 @@ Note that the target has to be completely empty for this to work:
 
 =head2 Verifying targets are picked up by dh
 
-If you want to confirm that B<dh> has seen an override or a hook target, you
-can use the following command as an example:
+As of debhelper 13.10, you can use L<dh_assistant(1)> to see which override
+and hook targets will be seen by B<dh>.  Here is an example run of L<dh_assistant(1)>
+along with its output:
+
+    $ dh_assistant detect-hook-targets
+    {
+       "commands-not-in-path": [
+          "dh_foo"
+       ],
+       "hook-targets": [
+          {
+             "command": "dh_strip_nondeterminism",
+             "is-empty": true,
+             "package-section-param": null,
+             "target-name": "override_dh_strip_nondeterminism"
+          },
+          {
+             "command": "dh_foo",
+             "is-empty": false,
+             "package-section-param": "-a",
+             "target-name": "override_dh_foo-arch"
+          }
+       ]
+    }
+
+The B<commands-not-in-path> is useful for spotting mistakes in the hook target
+names.  A non-empty value implies one of more hook targets are related to a command
+that is either not installed or no command with that name exists at all.  It is
+generally worth double checking these.
+
+Additionally, the B<is-empty> attribute for each hook target can be used for seeing
+whether a hook target triggers the L</Completely empty targets> optimization.
+
+If you are interested in the other attributes, please read the L<dh_assistant(1)>
+for the details.
+
+=head3 Verifying targets are picked up by dh (when debhelper is older than 13.10)
+
+
+
+On older versions of debhelper, you have to use B<dh> with B<--no-act>.
+You can use the following command as an example:
 
     $ dh binary --no-act | grep dh_install | head -n5
          dh_installdirs
@@ -111,7 +179,7 @@ a command name.  But otherwise, the principle remains the same.
 =head2 Caveats with hook targets and makefile conditionals
 
 If you choose to wrap a hook target in makefile conditionals, please
-be aware that B<dh> computes all the hook targets a head of time and
+be aware that B<dh> computes all the hook targets ahead of time and
 caches the result for that run.  Furthermore, the conditionals will be
 invoked again when B<dh> calls the hook target later and will assume
 the answer did not change.
@@ -421,6 +489,82 @@ when building only documentation.
 	execute_after_dh_fixperms-arch:
 		chmod 4755 debian/foo/usr/bin/foo
 
+=head1 DEBHELPER PROVIDED DH ADDONS
+
+The primary purpose of B<dh> addons is to provide easy integration with
+third-party provided features for debhelper.  However, debhelper itself
+also provide a few sequences that can be useful in some cases.  These
+are documented in this list:
+
+=over 4
+
+=item build-stamp
+
+A special addon for controlling whether B<dh> (in compat 10 or later)
+will create stamp files to tell whether the build target has been run
+successfully. See L</INTERNALS> for more details.
+
+This addon is active by default but can disabled by using
+B<dh $@ --without build-stamp>
+
+=item dwz
+
+Adds L<dh_dwz(1)> to the sequence.
+
+Note this is only relevant in compats below 11 or in compat 14+. It
+was on by default in compat 12 and 13.
+
+=item elf-tools
+
+This addon adds tools related to ELF files to the sequence such as
+L<dh_strip(1)> and L<dh_shlibdeps(1)>
+
+This addon is I<conditionally> active by default for architecture
+specific packages - that is, it is skipped for arch:all packages.
+In the special case where you need these tools to work on arch:all
+packages, you can use B<--with elf-tools> to activate it
+unconditionally.
+
+=item installinitramfs (obsolete)
+
+Adds L<dh_installinitramfs(1)> to the sequence in compat level 11 or below.
+Obsolete in compat 12 or later.
+
+=item root-sequence (internal)
+
+This is reserved for internal usage.
+
+=item single-binary
+
+A special-purpose addon that makes debhelper run in "single binary" mode.
+
+When active, it will pass B<< --destdir=debian/I<package>/ >> to
+L<dh_auto_install(1)>.  This makes every file "installed" by the upstream
+build system part of the (only) binary package by default without having
+to use other helpers such as L<dh_install(1)>.
+
+The addon will refuse to activate when the source package lists 2 or more
+binary packages in F<debian/control> as a precaution.
+
+Before compat 15. this behaviour was the default when there was only a single
+binary package listed in F<debian/control>.  In compat 15 and later, this
+addon must explicitly be activated for this feature to work.
+
+The rationale for requiring this as an explicit choice is that if it is
+implicit then debhelper will silently change behaviour on adding a new
+binary package.  This has caused many RC bugs when maintainers renamed
+a binary and added transitional packages with the intention of supporting
+seamless upgrades.  The result would often be two empty binary packages that
+were uploaded to archive with users frustrated as their "upgrade" removed
+their programs.
+
+=item systemd (obsolete)
+
+Adds L<dh_systemd_enable(1)> and L<dh_systemd_start(1)> to the sequence in
+compat level 10 or below.  Obsolete in compat 11 or later.
+
+=back
+
 =head1 INTERNALS
 
 If you're curious about B<dh>'s internals, here's how it works under the hood.
@@ -635,6 +779,22 @@ if (! exists($Debian::Debhelper::DH::SequenceState::sequences{$sequence})) {
 
 parse_dh_cmd_options(@ARGV_orig);
 
+_hoist_profile_into_dbo('nodoc');
+_hoist_profile_into_dbo('nocheck');
+
+if (is_cross_compiling() && !get_buildoption('nocheck') && !get_buildoption('crossbuildcanrunhostbinaries')) {
+	warning('Running tests during cross-builds is not supported in the general case (except for special cases or by');
+	warning('using emulation)');
+	warning('If the build fails, please consider rebuilding with DEB_BUILD_OPTIONS=nocheck.');
+	if (!is_build_profile_active('cross')) {
+		warning('Additionally, you might have to set the "cross" profile.  For dpkg-buildpackage, you do this by');
+		warning('passing the -Pcross option. Check the documentation of your build tool for how to set');
+		warning('DEB_BUILD_PROFILES if you use another build tool that does not auto-configure cross-building for you');
+	}
+	warning('If you have setup the relevant support for running cross-compiled binaries and want to silence this');
+	warning('warning, please use DEB_BUILD_OPTIONS=crossbuildcanrunhostbinaries')
+}
+
 # Figure out at what point in the sequence to start for each package.
 my (%logged, %startpoint, $completed_sequences);
 
@@ -729,6 +889,14 @@ sub reject_obsolete_params {
 	}
 }
 
+sub _hoist_profile_into_dbo {
+	my ($name) = @_;
+	if (is_build_profile_active($name) && !get_buildoption($name)) {
+		$ENV{'DEB_BUILD_OPTIONS'} //= '';
+		$ENV{'DEB_BUILD_OPTIONS'} .= ' ' . $name;
+		warning("Copying ${name} into DEB_BUILD_OPTIONS: It was in DEB_BUILD_PROFILES but not in DEB_BUILD_OPTIONS");
+	}
+}
 
 =head1 SEE ALSO
 

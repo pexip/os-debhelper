@@ -8,7 +8,7 @@ package Debian::Debhelper::Buildsystem::perl_makemaker;
 
 use strict;
 use warnings;
-use Debian::Debhelper::Dh_Lib qw(compat is_cross_compiling perl_cross_incdir warning);
+use Debian::Debhelper::Dh_Lib qw(compat is_cross_compiling perl_cross_incdir warning dpkg_architecture_value get_build_tool);
 use parent qw(Debian::Debhelper::Buildsystem::makefile);
 use Config;
 
@@ -31,6 +31,7 @@ sub check_auto_buildable {
 	}
 	return 0;
 }
+
 
 sub new {
 	my $class=shift;
@@ -66,13 +67,14 @@ sub configure {
 			if is_cross_compiling() and defined $cross_flag;
 		push @flags, "LD=$ld $ENV{CFLAGS} $ENV{LDFLAGS}";
 	}
+	$ENV{"PKG_CONFIG"} = get_build_tool(tool => "PKG_CONFIG", resolve => 1);
 
 	push(@perl_flags, '-I.') if compat(10);
 
 	push @perl_flags, $cross_flag
 		if is_cross_compiling() and defined $cross_flag;
 
-	$this->doit_in_sourcedir("perl", @perl_flags, "Makefile.PL", "INSTALLDIRS=vendor",
+	$this->doit_in_sourcedir($^X, @perl_flags, "Makefile.PL", "INSTALLDIRS=vendor",
 		# if perl_build is not tested first, need to pass packlist
 		# option to handle fallthrough case
 		(compat(7) ? "create_packlist=0" : ()),
@@ -99,6 +101,7 @@ sub install {
 	else {
 		$this->SUPER::install($destdir, "PREFIX=/usr", @_);
 	}
+	$this->ensure_minimal_permissions($destdir) if not compat(13);
 }
 
 1

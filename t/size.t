@@ -8,7 +8,7 @@ use warnings;
 use Test::More;
 
 my $binpath = $ENV{AUTOPKGTEST_TMP} ? '/usr/bin' : '.';
-my @progs=grep { -x $_ } glob("$binpath/dh_*");
+my @progs=grep { !m<^(?:.+/)dh_assistant> and -x $_ } glob("$binpath/dh_*");
 
 plan(tests => (@progs + @progs));
 
@@ -21,12 +21,12 @@ foreach my $file (@progs) {
 	while (<$fd>) {
 		$cutting=1 if /^=/;
 		$cutting=0 if /^=cut/;
-		next if $cutting || /^(?:=|\s*(?:\#.*|[}]\s*)?$)/;
+		next if $cutting || /^(?:=|\s*(?:\#.*|[{}]\s*)?$)/;
 		$lines++;
 		$maxlength=length($_) if length($_) > $maxlength;
 	}
 	close($fd);
 	print "# $file has $lines lines, max length is $maxlength\n";
-	ok($lines < 200, $file);
-	ok($maxlength < 160, $file);
+	ok($lines < 200, $file) or diag("lines: ${lines}");
+	ok($maxlength < 160, $file) or diag("maxlength: ${maxlength}");
 }

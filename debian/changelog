@@ -1,3 +1,1276 @@
+debhelper (14.5~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+  * First backport with compat 14 as stable (Closes: #1141097)
+
+ -- Niels Thykier <niels@thykier.net>  Wed, 23 Sep 2026 13:06:48 +0000
+
+debhelper (14.5) unstable; urgency=medium
+
+  * Revert some changes per agreement with CTTE while they
+    discuss #1141909 to enable backports.
+    - Revert "dh_installsystemd: also add tmpfiles deps in
+      compat 12"
+    - Revert "dh_installtmpfiles: add dependency on tmpfiles
+      implementation"
+
+ -- Niels Thykier <niels@thykier.net>  Thu, 17 Sep 2026 16:11:41 +0000
+
+debhelper (14.4) unstable; urgency=medium
+
+  [ Jeremy Bícha ]
+  * meson: Use meson install --no-rebuild by default for compat 14+
+    (Closes: #1142577)
+
+  [ Athos Ribeiro ]
+  * Improve automated substvar injection documentation
+
+  [ Charles Plessy ]
+  * Note that `dh_installdocs` does not copy empty files.
+
+  [ Johannes Schauer Marin Rodrigues ]
+  * autoscripts/postinst-init-nostart: missing DPKG_ROOT
+
+  [ Niels Thykier ]
+  * dh_installsystemduser: Avoid warnings when unit is declared unrestartable
+  * dh_computeautosubstvars: Improve auto-detection for Commands field
+    (Closes: #114716)
+  * Revert "Remove mention of `single-binary` from compat 15 - it happens in 14"
+  * Improve warning message for implicit `single-binary` addon.
+    Thanks to Andrey Rakhmatullin <wrar@debian.org> and
+    Jeremy Bicha <jbicha@debian.org> (Closes: #1144222)
+
+  [ Luca Boccassi ]
+  * upgrade-checklist: update note on user units handling (Closes: #1142730)
+
+  [ Américo Monteiro ]
+  * Update on Portuguese translation of the man pages (Closes: #1142220)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 13 Sep 2026 08:22:22 +0000
+
+debhelper (14.3) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_shlibdeps: fix off-by-one in compat check and migrate
+    to `dpkg`'s `--package` option. Thanks to Sven Joachim <svenjoac@gmx.de>
+    (Closes: #1141433)
+  * debhelper.pod: Explicitly mention that a global `DH_COMPAT` is not
+    recommended. Thanks to Nilesh Patra <nilesh@debian.org>
+
+  [ Johannes Schauer Marin Rodrigues ]
+  * Test autoscripts templates with shellcheck in `debhelper`'s own
+    test suite
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 05 Jul 2026 09:47:44 +0000
+
+debhelper (14.2) unstable; urgency=medium
+
+  [ Adrian Bunk ]
+  * upgrade-checklist: Remove remnants of the reverted pam change
+  * upgrade-checklist: Remove comment regarding pre-stable compat 14
+
+  [ Luca Boccassi ]
+  * dh_installsystemd: also add tmpfiles deps in compat 12
+    (Closes: #1140654)
+
+ -- Niels Thykier <niels@thykier.net>  Wed, 24 Jun 2026 15:30:16 +0000
+
+debhelper (14.1) unstable; urgency=medium
+
+  * dh_installpam: Revert compat 14 change at request of the `pam`
+    maintainers.  (Closes: #1140119)
+
+ -- Niels Thykier <niels@thykier.net>  Tue, 16 Jun 2026 18:44:38 +0000
+
+debhelper (14.0) unstable; urgency=medium
+
+  * d/changelog:
+    - Move an attribution to the correct author for 13.32
+    - some lines to avoid too long line warnings
+  * Remove noise from lintian about `alien-tag
+  * Fix a bug where `debian/compat` was rejected in compat 13 and
+    older when compat 14 was stable.
+  * Declare compat 14 as stable
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 14 Jun 2026 09:21:22 +0000
+
+debhelper (13.32) unstable; urgency=medium
+
+  [ Johannes Schauer Marin Rodrigues ]
+  * autoscripts: enable update-rc.d and deb-systemd-helper with $DPKG_ROOT
+  * autoscripts/postrm-systemd{,-user}: stop testing for deb-systemd-helper
+  * autoscripts/postinst-systemd-restart: do not do a daemon-reload when
+    DPKG_ROOT is non-empty.
+    Thanks to Helmut Grohne <helmut@subdivi.de>
+  * dh_installtmpfiles: reproducible tmpfiles order for postrm scripts
+
+  [ Miao Wang ]
+  * filedoublearray: do not resolve symlink when converting to absolute paths
+
+  [ Niels Thykier ]
+  * dh_clean: remove obsolete `compat` check
+  * dh_installdocs: Remove mention of where doc-base files are installed.
+    Thanks to Jay Burstin <jayburstinau@gmail.com> (Closes: #1138620)
+  * Dh_Lib.pm: Fix a (consistent) typo in a var name and fix some state
+    resetting.
+  * upgrade-checklist: Avoid implying `X-DH-Compat` is the new default.
+    (Closes: #1133679)
+
+  [ Dorle Osterode ]
+  * Fix doubling of word in man page
+  * Fix meaning of "ahead of time"
+
+  [ Nilesh Patra ]
+  * Fix header for `dh_computeautosubstvars`
+  * dh_computeautosubstvars: process next package instead of returning in
+    parallel build
+  * Do not compute `Commands` for `udeb` (Closes: #1136120)
+
+  [ Charles Plessy ]
+  * Do not compress R data files.
+
+  [ Helmut Grohne ]
+  * autoconf: export standard build tools
+  * Add function get_build_tools to Dh_Lib.
+
+  [ Américo Monteiro ]
+  * Update on Portuguese translation of the man pages (Closes: #1132737)
+
+  [ Luca Boccassi ]
+  * dh_installsystemd: Remove note that `tmpfiles.d` is for `systemd`-only
+  * dh_installtmpfiles: add dependency on tmpfiles implementation
+  * dh_installtmpfiles: Remove note that `tmpfiles.d` is for `systemd`-only
+    (Closes: 1134898)
+
+  [ Sandro Knauß ]
+  * Document dh_qmldeps changes with v14.  (Closes: #1133692)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 07 Jun 2026 11:44:59 +0000
+
+debhelper (13.31~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 03 Apr 2026 07:47:49 +0000
+
+debhelper (13.31) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_assistant: Add new `parse-dh-cli-args` subcommand
+  * dh: Fix description of the `dwz` add-on
+  * dh_clean: do not require `/` for symlinks to directories.
+    Thanks to David Prévot <taffit@debian.org> (Closes: #1128894)
+  * dh_installchangelogs: Require all changelog dates seen to be valid.
+    Previously, we would allow invalid dates and that causes problems.
+    With this change, we now require the dates to be valid. This may
+    bring some invalid entries out in the open in the form of FTBFS
+    bugs. These were always bugs and how we flag them.
+    (Closes: #1128372)
+
+  [ Luca Boccassi ]
+  * dh_installinit/dh_installsystemduser: stop adding dependencies
+    satisfied since bullseye/jammy
+
+  [ Nilesh Patra ]
+  * Update cutoff date in dh_installchangelogs to Bookworm release date
+  * Do not install NEWS entries beyond cutoff-date (Closes: #1128414)
+
+ -- Niels Thykier <niels@thykier.net>  Tue, 24 Feb 2026 19:21:19 +0000
+
+debhelper (13.30) unstable; urgency=medium
+
+  [ Luca Boccassi ]
+  * dh_installsystemd[user]: ensure excluded units via -X do not get
+    processed due to `Also=`
+
+  [ Niels Thykier ]
+  * dh_clean: Catch missing trailing `/` on directories
+  * d/control: Drop unnecessary `Priority: optional`
+  * dh_installchangelogs: Keep more entries if timestamp cannot be parsed
+    (Closes: #1126043)
+
+  [ Américo Monteiro ]
+  * Update on Portuguese translation of the man pages (Closes: #1124415)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 15 Feb 2026 10:48:53 +0000
+
+debhelper (13.29) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_assistant: Improve build system detection for compat checklist
+  * debhelper.pod: Provide on placement of the `#DEBHELPER#` token
+    (Closes: #1037204)
+
+  [ Alexandre Detiste ]
+  * remove transitional, virtual dh-buildinfo Provides:
+
+  [ Guillem Jover ]
+  * Pass also filename to Dpkg::Changelog::Parse::changelog_parse()
+
+  [ Peter Pentchev ]
+  * Actually add Multi-Arch: same to -dbgsym packages (Closes: #1121566)
+
+  [ Holger Wansing ]
+  * de.po: Fix some minor issues with the German translation (Closes: #1118413)
+
+  [ Américo Monteiro ]
+  * Update on Portuguese translation of man page (Closes: #1118373)
+
+ -- Niels Thykier <niels@thykier.net>  Sat, 13 Dec 2025 12:21:15 +0000
+
+debhelper (13.28) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * Add support for `X-Doc-Main-Package` field
+  * dh_assistant: Fix `--target-compat` not supporting experimental
+    compat levels.
+  * debhelper.pod: Clarify subst limit is per token
+  * dh_assistant: Fix formatting for upgrade checklist
+
+  [ Johannes Schauer Marin Rodrigues ]
+  * dh_missing: do not give suggestions about equivalent paths
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 26 Sep 2025 18:25:49 +0000
+
+debhelper (13.27~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 26 Sep 2025 18:38:03 +0000
+
+debhelper (13.27) unstable; urgency=medium
+
+  [ Alastair McKinstry ]
+  * Dh_Buildsystems.pm: add `fortran` as 3rd party buildsystem.
+
+  [ Niels Thykier ]
+  * dh_assistant: Document `none` as output of `which-build-system`
+  * single-binary: Recommend `debputy` to migrate config files in c14
+  * Mention `debputy` auto-migration in upgrade checklist for c14
+  * Dh_Lib.pm: Use `cp --update=none` instead `-n` (Closes: #1061610)
+  * Remove the `qmake-qt4` build system as it had no users remaining
+    (Closes: #1077604)
+  * Dh_Lib.pm: Prettify some shell escapes to make them easier to read
+  * dh_md5sums: Remove `-x` / `--include-conffiles`. It was never the
+    correct thing to do and the option(s) had no users according to
+    codesearch.d.n.
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 21 Sep 2025 09:32:06 +0000
+
+debhelper (13.26~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Niels Thykier <niels@thykier.net>  Thu, 04 Sep 2025 19:30:39 +0000
+
+debhelper (13.26) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_assistant: List files with unclear config file state
+  * dh_assistant: Provide tool-assistance migration hints for compat upgrades
+  * Regenerate POT and PO files
+
+  [ Américo Monteiro ]
+  * Updated Portuguese translation for debhelper's man page (Closes: #1111112)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 24 Aug 2025 07:45:40 +0000
+
+debhelper (13.25) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * debhelper-documentation.json: Correct command for `.ucf` files
+  * dh: Support `DH_OVERRIDDEN_COMMAND` variable for `override` targets
+    for cases where the original command is useful as a base.
+  * debhelper.pod: Update description on automated dependencies
+  * dh_gencontrol: Fix off-by-one compat guard affecting compat 14.
+  * In compat 14: Add `Commands` field to binaries to aid `command-not-found`
+    (Closes: #638517)
+  * dh_assistant: Explicitly use `JSON::PP::{true,false}`
+  * dh_assistant: Provide a compat upgrade checklist when upgrading from
+    compat 7 and on. This can be done via the command
+    `dh_assistant compat-upgrade-checklist`.
+  * No longer run `dh_dwz` by default in compat 14+ (Closes: 1016563)
+
+  [ Andrea Pappacoda ]
+  * dh_installmodules: install .modprobe files in /usr/lib with compat 14+
+    (Closes: #1107373)
+
+  [ Alexandre Detiste ]
+  * dh_assistant: Improve wording
+
+  [ Noah Meyerhans ]
+  * dh_installsystemd: Always stop the service on remove (Closes: #1079181)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 10 Aug 2025 06:51:00 +0000
+
+debhelper (13.24.2) unstable; urgency=medium
+
+  [ Christoph Brinkhaus ]
+  * Update German translation of man pages (Closes: #1094029)
+
+  [ Américo Monteiro ]
+  * Update on Portuguese translation of man pages (Closes: #1100357)
+
+ -- Niels Thykier <niels@thykier.net>  Sat, 29 Mar 2025 06:16:14 +0000
+
+debhelper (13.24.1) unstable; urgency=medium
+
+  [ Simon McVittie ]
+  * Fix regression when running 'meson test' (Closes: #1093436)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 19 Jan 2025 07:56:09 +0000
+
+debhelper (13.24) unstable; urgency=medium
+
+  [ Xiyue Deng ]
+  * Add CHANGELOG.org as a supported type of changelog (Closes: #1090956)
+  * Update dh_installchangelogs doc regarding support for org mode
+
+  [ Gioele Barabucci ]
+  * autoscripts: Assume DPKG_ROOT is set but possibly empty
+
+  [ Christoph Brinkhaus ]
+  * Update German translation of manpages (Closes: #1091005)
+  * debhelper-compat-upgrade-checklist.pod: Fix typo
+
+  [ Jeremy Bícha ]
+  * meson.pm: pass --verbose to meson test (Closes: #1090846)
+
+  [ Niels Thykier ]
+  * dh_installsystemd: Respect -n/--no-scripts.
+    Thanks to Andreas Metzler <ametzler@bebt.de> (Closes: #1043063)
+
+ -- Niels Thykier <niels@thykier.net>  Sat, 18 Jan 2025 14:39:41 +0000
+
+debhelper (13.23) unstable; urgency=medium
+
+  * makefile.pm: Preserve return value from `sub install`
+
+ -- Niels Thykier <niels@thykier.net>  Sat, 28 Dec 2024 11:12:36 +0000
+
+debhelper (13.22) unstable; urgency=medium
+
+  * Bring back the python-distutils build-system. It is clearly
+    used given removing it caused 200+ FTBFS bugs. Hoever, it is
+    also clearly not used (becuase using it would cause FTBFS
+    bugs). Instead packages seem to just override all the
+    `dh_auto_*` commands and what breaks with the full removal
+    is that `dh` cannot find the build system.
+    (Reopens: #1089715)
+
+ -- Niels Thykier <niels@thykier.net>  Wed, 18 Dec 2024 07:22:15 +0000
+
+debhelper (13.21) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_installlog{check,rotate}: Re-added `named` `pkgfile`s in
+    compat 14+
+  * Dh_Lib.pm: Recognize `!=` substvars.
+    Thanks to Guillem Jover <guillem@debian.org>
+  * Revert "dh_installsysusers: Temporarily add opensysusers
+    alternative". The work around is no longer needed. Thanks
+    to Samuel Thibault <sthibault@debian.org>.
+  * Fix some typos and formatting issues in man pages.
+    Thanks to Christoph Brinkhaus <c.brinkhaus@t-online.de>
+    (Closes: #1083170)
+  * Fix typo of `dh_gencontrol` in man page
+  * Remove the defunct python-distutils build-system retroactively.
+    Thanks to Colin Watson <cjwatson@debian.org> (Closes: #1089715)
+  * dh_fixperms: Remove `exec` bit from files in `/usr/share/themes`
+  * Replace `dh-buildinfo` without the `dh_buildinfo` to ease transition.
+    As requested in #1068809, `debhelper` will temporarily provide
+    `dh-buildinfo` with relevant `Conflicts` and `Replaces` to ensure
+    apt can find a solution. The provides is only on a metadata level,
+    since most packages no longer use `dh_buildinfo` directly or cope
+    gracefully with its removal. A few packages are expected to break,
+    which will be cleaned up by people who volunteered in #1068809.
+    If your package starts to FTBFS as a consequence of this change,
+    please remove the call to `dh_buildinfo`.
+    See: #1068809
+  * dh_auto_install: Ensure sane minimum mode in destdir [c14]
+    (Closes: #1082724)
+
+  [ Christoph Brinkhaus ]
+  * Update German translation of man pages (Closes: #1083169)
+
+ -- Niels Thykier <niels@thykier.net>  Mon, 16 Dec 2024 12:14:25 +0000
+
+debhelper (13.20) unstable; urgency=medium
+
+  [ Samuel Thibault ]
+  * dh_installsysusers: Temporarily add opensysusers alternative.
+    (See #1076045)
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 23 Aug 2024 08:06:37 +0000
+
+debhelper (13.19) unstable; urgency=medium
+
+  * Fix regression in pkgfile where compat 14 semantics were always active.
+    Thanks to Salvatore Bonaccorso <carnil@debian.org>
+  * dh_lintian: Reject architecture specific overrides files for M-A: same [c14]
+    Thanks to Salvatore Bonaccorso <carnil@debian.org> (Closes: #1078830)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 18 Aug 2024 08:15:14 +0000
+
+debhelper (13.18) unstable; urgency=medium
+
+  * perl_makemaker: Fix missing import that broke cross-builds.
+    Thanks to Helmut Grohne <helmut@subdivi.de> (Closes: #1078707)
+  * perl-build: Set PKG_CONFIG during cross builds like perl-makemaker.
+    Thanks to gregor herrmann <gregoa@debian.org>
+
+ -- Niels Thykier <niels@thykier.net>  Wed, 14 Aug 2024 20:27:05 +0000
+
+debhelper (13.17) unstable; urgency=medium
+
+  [ Américo Monteiro ]
+  * Update on Portuguese translation of man pages
+
+  [ Niels Thykier ]
+  * Reorder default sequence around dh_fixperms and nearby tools in
+    compat 14. (Closes: #981783, #982457). This should also avoid
+    future issues like LP#1928381 where Ubuntu's modifications to
+    `dh_strip` cause differences not visible in Debian.
+  * dh_assistant: Fix bug the config introspection could be wrong.
+  * debhelper-documentation.json: Associate with `substvars` with
+    `dh_gencontrol`.
+  * Add some config hints to `dh_makeshlibs` and `dh_gencontrol`.
+  * Bump Standards-Version to 4.7.0 - no changes required
+  * Dh_Lib.pm: Change `pkgfile` lookup to have opt-in features
+    rather than always-on in compat 14. Third-party debhelper tools
+    should update their `pkgfile` calls if they need `named` or/and
+    architecture specifc configuration files.
+  * Set PKG_CONFIG when calling Makefile.pl (makemaker) if not already set
+  * Make `dh_auto_install --destdir` change a pure compat 14 change.
+    Thanks to Jeremy Bícha <jeremy.bicha@canonical.com>.
+    (Closes: #1074322)
+
+  [ Jean-Pierre Giraud ]
+  * Update French manpage translation
+
+  [ Helmut Grohne ]
+  * cmake.pm: Also pass pkg-config via environment (Closes: #1077673)
+
+ -- Niels Thykier <niels@thykier.net>  Tue, 13 Aug 2024 12:21:03 +0000
+
+debhelper (13.16) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_assistant: Clearly mark unsafe commands
+  * d/changelog: Fix typos in historical entries
+  * Migrate to `X-Style: black`
+  * dh_assistant.1: Improve documentation and command tagging
+  * Improve wording of several man pages.
+    Thanks to Christoph Brinkhaus <c.brinkhaus@t-online.de> (Closes: #1069176)
+  * Require a package prefix with `--name` in c15 (warning in c14)
+  * dh_assistant: Report data about disabled commands in some subcommands.
+    This breaks a small subset of the `dh-debputy` features and a related
+    `Breaks` has been added.
+
+  [ Peter Pentchev ]
+  * Fix a "comat" -> "compat" typo in _load_compat_info()
+
+  [ Luca Boccassi ]
+  * dh_installtmpfiles: implement remove on removal, purge on purge
+
+  [ Christoph Brinkhaus ]
+  * Update German translation of man pages (Closes: #1069176)
+
+ -- Niels Thykier <niels@thykier.net>  Mon, 17 Jun 2024 16:00:40 +0000
+
+debhelper (13.15.3) unstable; urgency=medium
+
+  * debhelper-compat-upgrade-checklist.pod: Fix repeated substvar.
+    Thanks to Andrey Rakhmatullin
+  * debhelper-compat-upgrade-checklist.pod: Add ref to #1067653
+  * dh_gencontrol: Gracefully cope with custom substvars and -dbgsym packages
+    (Closes: #1067711)
+  * upgrade-checklist: Document `dh_installsystemduser` change
+    (Closes: #1066025)
+
+ -- Niels Thykier <niels@thykier.net>  Wed, 27 Mar 2024 15:56:10 +0100
+
+debhelper (13.15.2) unstable; urgency=medium
+
+  * autopkgtest: Remove reference d/compat triggering perl tests
+  * dh_gencontrol: Fix inverted boolean logic causing warnings
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 24 Mar 2024 07:00:11 +0100
+
+debhelper (13.15.1) unstable; urgency=medium
+
+  * Dh_Lib.pm: Fix field truncation in compat 14+
+    (Closes: #1067508, #1067509)
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 22 Mar 2024 18:18:29 +0100
+
+debhelper (13.15) unstable; urgency=medium
+
+  * d/changelog: Fix typo of Felix Geyer
+  * dh_makeshlibs: Ensure t64:Provides is always provided (but
+    sometimes empty)
+  * Replace `d/compat` with a `X-DH-Compat` field in compat 14+.
+    (Closes: #1021877)
+  * Ensure values to --dbg-package and --link-doc are known packages
+  * PROGRAMMING.md: Add a note about `dh_assistant`
+  * Make it easier to re-bootstrap without `dwz` (and also `man-db`).
+    This is a new build profile that build `debhelper` with fewer
+    dependencies. Note that this profile causes `debhelper` to produce
+    a different result in some cases. Packages built with this minimal
+    version of debhelper should be rebuilt when bootstrapping is
+    complete.
+  * dh_shlibdeps: Use ${shlibs:Pre-Depends} for Essential packages
+    in compat 14+.
+  * dh_gencontrol: Automatically apply relationship substvars in
+    compat 14+
+  * Clearly document how to do filtering (which is via dh-exec)
+    (Closes: #1065742)
+  * Reject debhelper config files without a package prefix for
+    multi-binary packages in compat 15. Starting in compat 14, it will
+    now trigger a warning to have `debian/install` instead of
+    `debian/package.install` when `debian/control` contains 2 or more
+    binary packages. In compat 15, this is promoted to an error.  The
+    main exceptions are files like `debian/changelog`, `debian/NEWS`,
+    and `debian/copyright`, which are applied to all packages and can
+    still be used without a prefix. (Closes: #1014537)
+  * cmake.pm: Pass ASFLAGS as ASMFLAGS to cmake [c14] (Closes: #1036760)
+  * meson.pm: Pass --auto-features=enabled in compat 14+
+    (Closes: #1030011, #1062508)
+  * Dh_Lib.pm: Simplify reset_perm_and_owner so it only works with int
+    now. The only misbehaving call-sites where in debhelper itself
+    according to codesearch.debian.net and were fixed as well.
+  * Dh_Lib.pm: Bump perl version requirement to 5.28 (Closes: #1001403)
+  * dh_makeshlibs: Skip directories known not to contain SONAMEs
+    (Closes: #1063126)
+  * Restructure debhelper upgrade compat checklist for compat 14 in an
+    attempt to make it easier for consumers.
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 22 Mar 2024 15:25:39 +0100
+
+debhelper (13.14.1) unstable; urgency=medium
+
+  * dh_makeshlibs: Correct the auto-detected package name
+  * dh_makeshlibs: Use the "correct" package architecture definition
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 23 Feb 2024 10:13:34 +0100
+
+debhelper (13.14) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * debhelper-documentation.json: The pam change happened in c14
+  * dh_assistant: Expose bug#950723 marker in
+    list-guessed-dh-config-files
+  * dh_installsystemduser: Add missing pkgfiles in DH NOOP promise
+  * debhelper-documentation.json: Add dh_installsystemd files
+  * debhelper-documentation.json: Add dh_installsystemduser files
+  * d/changelog: Fix typo in a previous entry
+  * dh_gencontrol: Avoid Static-Built-Using in -dbgsym packages
+    (Closes: #1062960)
+  * dh_makeshlibs: Improve handling of t64 transition support
+    - The presence of the `X-Time64-Compat` now ensures that the
+      `${t64:Provides}` substvar is always considered regardless
+      of the package name.
+    - Auto-detection is now extended to include t64-nss libraries
+      (The detection regex is now: `m/^lib.*t64(?:-nss)?$/`)
+    - The `${t64:Provides}` substvars now uses `${binary:Version}`
+      instead of trying to guess the version. This works better
+      for packages that manually set their own version via
+      dpkg-gencontrol's -v option.
+
+  [ Michael Hudson-Doyle ]
+  * check the dpkg "features" to decide whether to emit t64:Provides
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 23 Feb 2024 08:40:03 +0000
+
+debhelper (13.13) unstable; urgency=medium
+
+  * Add `debhelper-documentation` `debputy` plugin. This provides
+    `debputy` with some files and file patterns for `debputy`'s
+    new `debputy tool-support annotate-debian-directory`.
+  * Revert "Dh_Lib.pm: Fix warning from `cp -n`"
+    Thanks to Sven Joachim <svenjoac@gmx.de> (Closes: #1061610)
+
+ -- Niels Thykier <niels@thykier.net>  Sat, 27 Jan 2024 21:17:00 +0100
+
+debhelper (13.12) unstable; urgency=medium
+
+  [ Steve Langasek ]
+  * Add support for an 'X-Time64-Compat' field in debian/control to allow
+    overriding of the auto-generated Provides: as necessary.
+    Closes: #1059941.
+
+  [ Niels Thykier ]
+  * dh_assistant: Exit with code 2 when unknown hook targets are found
+  * dh_assistant: Add the following new subcommands:
+    - `supports COMMAND` can be used to programmatically check whether
+      dh_assistant knows about `COMMAND`. It is a lot better than having
+      to check versions or parse `--help` output.
+    - `list-commands` can be used to determine all "debhelper commands"
+       that will run from a source package (assuming no overrides and
+       no add-on adds a non-standard sequence). This command has a
+       text and a JSON output.
+     - `list-guessed-dh-config-files` can be used to list all
+       debhelper config and their related commands. The result
+       involves a lot of guess work and will never be 100% reliable,
+       which explains the `guessed` part of the command. The output
+       is always JSON.
+     - Add `restore-file-on-clean` with all its caveats. Use it with
+       care for the few cases where it is useful.  (Closes: #1051184)
+  * dh_assistant: Always parse Build-Depends for sequences. This
+    would have prevented `detect-unknown-hook-targets` from reporting
+    issues about hook targets related to add-ons if they were loaded
+    via `Build-Depends`.
+  * dh_assistant: `detect-unknown-hook-targets` now continues when
+    add-ons loading fails. It will still exit with status 2 by
+    default when this occurs as if it found an issue.
+  * cmake.pm: Remove compat guard for `-DBUILD_TESTING:BOOL=off`
+    on `nocheck`
+  * Dh_Lib.pm: Fix warning from `cp -n`
+
+  [ Jörg Mechnich ]
+  * qmake6.pm: Add cross-compiling support (Closes: #1059209)
+
+  [ David (Plasma) Paul ]
+  * Add <pkg.debhelper.nonls> build profile (Closes: #1032816)
+
+ -- Niels Thykier <niels@thykier.net>  Fri, 26 Jan 2024 21:41:09 +0100
+
+debhelper (13.11.10) unstable; urgency=medium
+
+  [ Luca Boccassi ]
+  * dh_installsystemduser: fix daemon-reload of user instances
+
+  [ Balint Reczey ]
+  * dh_clean: Clean __pycache__ (Closes: #1048890)
+
+  [ Gioele Barabucci ]
+  * dh_installchangelogs: Generate separate binNMU changelog also
+    under --no-trim (Closes: #1059395)
+
+  [ Niels Thykier ]
+  * dh_assistant: Add filename to `detect-hook-targets`
+  * Dh_Lib.pm: Ensure `$_use_color` is always initialized first time
+  * dh_assistant: Add detect-unknown-hook-targets subcommand
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 21 Jan 2024 13:16:26 +0100
+
+debhelper (13.11.9) unstable; urgency=medium
+
+  * Team upload.
+
+  [ Chris Hofstaedtler ]
+  * dh_installudev: install into /usr (Closes: #1058791)
+
+  [ Helmut Grohne ]
+  * dh_movetousr: also update links from canonical into aliased
+    (Closes: #1056590) Thanks to Colin Watson for proposing and discussing.
+    Thanks to Emilio Pozuelo Monfort for reviewing the change.
+  * buildsystems: add qmake6 variant of the qmake buildsystem (Closes: #1057359)
+
+ -- Helmut Grohne <helmut@subdivi.de>  Tue, 19 Dec 2023 11:28:16 +0100
+
+debhelper (13.11.8) unstable; urgency=medium
+
+  * Team upload.
+
+  * systemd helpers: install units to /usr.
+
+ -- Helmut Grohne <helmut@subdivi.de>  Wed, 15 Nov 2023 09:10:26 +0100
+
+debhelper (13.11.7) unstable; urgency=medium
+
+  * Team upload.
+
+  [ Gioele Barabucci ]
+  * Trim NEWS when trimming changelog (Closes: #1021607)
+
+  [ Steve Langasek ]
+  * dh_makeshlibs: add compatibility Provides: for 64-bit time_t transition.
+
+  [ Helmut Grohne ]
+  * add new helper and addon: movetousr
+
+ -- Helmut Grohne <helmut@subdivi.de>  Thu, 19 Oct 2023 20:13:43 +0200
+
+debhelper (13.11.6) unstable; urgency=medium
+
+  * Team upload.
+
+  * systemd helpers: Support units below /usr (Closes: #1041159)
+
+ -- Helmut Grohne <helmut@subdivi.de>  Mon, 28 Aug 2023 13:25:23 +0200
+
+debhelper (13.11.5) unstable; urgency=medium
+
+  * Team upload.
+
+  [ Translations ]
+  * Update Portuguese translation (Américo Monteiro)
+    (Closes: #1028159)
+  * Update on German translation of pages (Closes: #1028564)
+
+  [ Tianon Gravi ]
+  * Fix minor typo in DEB_BUILD_OPTIONS warning ("and but not" -> "but not")
+
+  [ Niels Thykier ]
+  * AddonAPI.pm: Correct method name in error message.
+    Thanks to wferi@Github
+
+  [ Diederik de Haas ]
+  * dh_missing: Update link to PROGRAMMING.md.gz
+
+  [ Helmut Grohne ]
+  * cmake.pm: set -DBUILD_TESTING=OFF for nocheck builds
+
+  [ Johannes Schauer Marin Rodrigues ]
+  * autoscripts/postinst-init-tmpfiles: do not output to /dev/null to not hide error messages
+
+  [ Simon McVittie ]
+  * cmake.pm, meson.pm: Set DEB_PYTHON_INSTALL_LAYOUT=deb if not already set
+    (Closes: #1043136)
+  * buildsystems: Give XDG_RUNTIME_DIR spec-compliant u=rwx,og-rwx permissions
+  * meson.pm: Disable Python byte-compilation if the Meson version is new enough
+    (Closes: #1042398)
+
+ -- Aurelien Jarno <aurel32@debian.org>  Mon, 14 Aug 2023 21:07:54 +0200
+
+debhelper (13.11.4) unstable; urgency=medium
+
+  [ Peter Pentchev ]
+  * meson.pm: Pass --destdir to `meson install`.  (Closes: #1027014)
+
+ -- Niels Thykier <niels@thykier.net>  Mon, 02 Jan 2023 14:54:26 +0000
+
+debhelper (13.11.3) unstable; urgency=medium
+
+  * Dh_Lib.pm: Have addsubstvars check the value for newlines (Closes: #1026014)
+  * Stop using (fake)root for mkdirs again.
+    Should have been removed as a part of the clean up in the previous
+    upload but was overlooked causing breakage in packages still having
+    `Rules-Requires-Root: binary-targets`. (Closes: #1026125)
+  * PROGRAMMING.md: Fix typos
+
+ -- Niels Thykier <niels@thykier.net>  Thu, 15 Dec 2022 09:07:38 +0000
+
+debhelper (13.11.2) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * Dh_Lib.pm: Remove unused third parameter from install_dh_config_file
+  * makefile.pm: Provide hook for subclasses to reuse cross-build support
+    (Closes: #1024296)
+  * Dh_Lib.pm: Revert change where `install_{file,prog,lib}` would use chown.
+    The problem that prompted this change was not caused by debhelper but
+    by fakeroot (#1024544) and the change in debhelper would not even
+    function as a work around in this case.  Accordingly, the extra
+    complexity is not worth it and has been reverted.
+
+  [ Jakub Wilk ]
+  * Dh_Lib.pm: Fix typo in warning message about dherroron
+
+ -- Niels Thykier <niels@thykier.net>  Wed, 14 Dec 2022 20:32:18 +0000
+
+debhelper (13.11.1) unstable; urgency=medium
+
+  * Team upload.
+  * Fix missed 3 to 4 arguments conversion in _install_file_to_path call.
+    (Closes: #1024520)
+
+ -- Axel Beckert <abe@debian.org>  Mon, 21 Nov 2022 00:56:24 +0100
+
+debhelper (13.11) unstable; urgency=medium
+
+  [ Gioele Barabucci ]
+  * dh_installchangelogs: Ensure that at least four old entries are preserved
+    (Closes: #1021467)
+
+  [ Andrea Pappacoda ]
+  * meson.pm: Use `meson setup` in the configure step rather than just `meson`.
+
+  [ Niels Thykier ]
+  * Put newest compat level first in documentation
+  * Rename debhelper config files to include package name
+  * dh_installdebconf: Fix typo in manual page
+  * Dh_Lib.pm: `qx_cmd` support env/chdir changes like `doit` (Closes: #1016354)
+  * Remove obsolete compat checks in the code
+  * dh_dwz: Ensure dwz multifile is owned by root:root when root should be used
+  * dh_builddeb: Always pass `--root-owner-group` to `dpkg-deb` for dbgsym packages.
+  * Dh_Lib.pm: Provide `mkdirs` to create (non-package) directories.
+  * Dh_Lib.pm: Make `install_dir` chown created directories when root should be
+    used for debhelper's own commands.  This fixes #1024261 for packages that only
+    use debhelper itself. However, third-party debhelper tools may still cause
+    packages with incorrect ownership for now if they are run after `dh_fixperms`
+    (or `dh_fixperms` is omitted).
+  * Dh_Lib.pm: Ensure `install_{file,prog,lib}` uses chown when root should be used.
+    Previously, they would skip the `chown` call and rely on `dh_fixperms`
+    or `dpkg-deb` to fix the ownership.  However, that could cause issues
+    when the helper was run after `dh_fixperms` and install files that
+    `dpkg-deb` would not reset ownership of.
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 20 Nov 2022 20:02:12 +0000
+
+debhelper (13.10.1) unstable; urgency=medium
+
+  * Team upload.
+
+  [ Luca Boccassi ]
+  * dh_installsysusers: make output reproducible
+
+  [ Jakub Wilk ]
+  * dh_assistant: Suggest json_pp as JSON formatter
+
+  [ Niels Thykier ]
+  * dh_assistant: Fix typo of active-compat-level
+  * dh_installchangelogs: Fix typo of performed
+
+ -- Luca Boccassi <bluca@debian.org>  Fri, 28 Oct 2022 10:48:06 +0100
+
+debhelper (13.10) unstable; urgency=medium
+
+  [ Luca Boccassi ]
+  * Install `installsysusers` sequence (to match the provide).
+
+  [ Gioele Barabucci ]
+  * dh_installchangelogs: Trim old Debian changelog entries
+    automatically.  Distributions can disable this by using
+    `DEB_BUILD_OPTIONS=notrimdch`.
+  * dh_installchangelogs.t: Force locale to be `C.UTF-8` to
+    avoid generating invalid changelog entries under
+    non-default locales.
+
+  [ Andrea Pappacoda ]
+  * meson.pm: Stop providing `MESON_TESTTHREADS` environment
+    variable for the install target.  Said variable only
+    applies for testing.
+  * cmake.pm: Use `cmake --install` in compat 14.
+    (Closes: #1020732)
+  * docs/PROGRAMMING{,.md}: Rewrite PROGRAMMING into markdown.
+
+  [ Michael Biebl ]
+  * dh_installsystemduser: Stop masking user units on package
+    removal.  They should never have been masked in the first
+    place.  See #1021027.
+  * dh_installinit: Remove executable bit of init scripts on
+    package removal (via preinst).  Related to #1021027.
+  * dh_installsystemd: Stop masking system units on package
+    removal.  This is no longer necessary with the init scripts
+    getting their exec bit cleared on package removal.
+    (Closes: #1021027)
+
+  [ Niels Thykier ]
+  * Dh_Lib.pm: Add `package_type` as a function (extracted
+    from `is_udeb`).
+  * Dh_Getopt.pm: Fix duplicated `warning` in output for a
+    particular warning.
+  * dh_assistant: Provide a new `detect-hook-targets` command.
+  * dh: Recommend using `dh_assistant detect-hook-targets` for
+    checking whether hook targets are correct.
+  * dh: Hoist `nodoc` and `nocheck` from `DEB_BUILD_PROFILES`
+    into `DEB_BUILD_OPTIONS` when they are present in the former
+    and absent in the latter.  Emit a warning when doing so to
+    aid the user, so they know why this does not work when they
+    are later building a package that does not use dh.
+    (Closes: #979401)
+  * dh: Provide a warning when cross building an `nocheck` is
+    absent from `DEB_BUILD_OPTIONS` to cross builders, who are
+    not experienced with Debian's requirements for
+    cross-building.  The warning also recommends activating the
+    `cross` build profile and provides a way to disable the
+    warning without using `nocheck` (for the special case, where
+    people have a system that can run host binaries).
+  * Dh_Lib.pm: Fix bug where `addsubstvars` would not respect
+    the `--no-act` parameter.
+  * dh_perl: For scripts that are detected as perl scripts
+    that would trigger a dependency, normalize the shebang line to
+    use the same perl as debhelper is run under (/usr/bin/perl
+    in Debian, YMMV in derivatives).  (Closes: #904409)
+  * dh_assistant: Provide new `log-installed-files` command to
+    help users and third-party tools record which files they have
+    installed.  Third-party tools should use the
+    `--on-behalf-of-cmd` to have their tool name recorded.
+    (Closes: #972724)
+  * dh_installexamples: Explicitly recommend `examples/*` over
+    `examples` as content for the `debian/<pkg>.examples` file
+    to avoid the triggering `.../examples/examples` case.
+    (Closes: #1000384)
+  * debhelper.pod: Clarify the documentation around `-v` +
+    `--verbose` vs. `DH_VERBOSE` vs. `DH_QUIET` and `terse`
+    from `DEB_BUILD_OPTIONS`.  Notably, clarify that `-v`
+    and `DH_VERBOSE` provides the same functionality and
+    that they do not cause *all* commands to be shown.
+    (Closes: #1002464)
+
+  [ Translations ]
+  * Update Portuguese translation (Américo Monteiro)
+    (Closes: #1019231)
+
+ -- Niels Thykier <niels@thykier.net>  Sat, 08 Oct 2022 18:13:35 +0000
+
+debhelper (13.9.1) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * autoscripts/postinst-init-tmpfiles: Re-instate runtime check
+    before running `systemd-tmpfiles`. However, explicitly check
+    for `systemd-tmpfiles` rather than asserting the system was
+    booted by systemd. This resolves #1013969 without requiring
+    a strict dependency as originally suggested by Guilhem Moulin
+    in #1013969.
+  * dh_installtmpfiles: Remove the `systemd | systemd-tmpfiles`
+    dependency as it is no longer required.  (Closes: #1017441)
+  * dh_installsystemd: Ditto.
+  * dh_installinit: Ditto.
+
+  [ Johannes Schauer Marin Rodrigues ]
+  * autoscripts/postinst-init-tmpfiles: Only pass `--root` to systemd
+    when `DPKG_ROOT` is present (as `--root=/` is different from
+    omitting `--root` entirely).
+  * autoscripts/postinst-sysusers: Ditto
+
+ -- Niels Thykier <niels@thykier.net>  Tue, 30 Aug 2022 15:24:43 +0000
+
+debhelper (13.9) unstable; urgency=medium
+
+  [ Gioele Barabucci ]
+  * d/control: Provide dh-sequence-installsysusers.
+
+  [ Andreas Hübner ]
+  * debhelper.pod: Add missing word "variables".
+
+  [ Niels Thykier ]
+  * Dh_Lib.pm: Fix in addsubstvar where a value was added when
+    it should not have been.  (Closes: #1015263)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 14 Aug 2022 12:34:54 +0000
+
+debhelper (13.8) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_perl: Fix incorrect binary versioning caused by a regression
+    in 13.3.  Thanks to Niko Tyni for reporting the issue.
+    (Closes: #997961)
+  * d/control: Bump Standards-Version to 4.6.1 - no changes required.
+  * root_sequence.pm: Run `dh_installsysusers` before
+    `dh_installtmpfiles` (only affects compat 14 or later).  Thanks
+    to Nicholas Brown for the suggestion.  (Closes: #1011099)
+  * autoscripts/postinst-init-tmpfiles: Remove runtime check on the
+    system having systemd as init system.
+  * dh_installtmpfiles: Replace runtime check on the system running
+    under systemd in generated `postinst` script with a dependency
+    on `systemd | systemd-tmpfiles` added to `${misc:Depends}`.
+    Thanks to Guilhem Moulin for the suggestion.  (Closes: #1013969)
+  * dh_installsystemd: Ditto.
+  * dh_installinit: Ditto.
+  * debhelper-compat-upgrade-checklist.pod: Correct description for
+    the addition of dh_installsysusers in compat 14.
+  * meson.pm: Use `meson install` instead of `ninja install` for
+    dh_auto_install in compat 14.  Thanks to Andrea Pappacoda for
+    the suggestion.  (Closes: #1006805)
+
+  [ Max-Julian Pogner ]
+  * Dh_Lib.pm: Remove double semi-colon.  (Closes: #1010591)
+  * Dh_Lib.pm: _strip_spaces now explicitly returns undef on undef
+    argument.
+    (Closes: #1010594)
+
+  [ Andrea Pappacoda ]
+  * cmake.pm: Set FETCHCONTENT_FULLY_DISCONNECTED to true.  This
+    ensures that the `FetchContent` module does not attempt to
+    use internet connection.
+
+  [ Vagrant Cascadian ]
+  * debhelper-compat-upgrade-checklist.pod: Update documentation
+    for compat 14 change.  (Closes: #1011404)
+
+  [ Ferenc Wágner ]
+  * debhelper.pod: Correct link to the new upgrade checklist.
+    (Closes: #1012777)
+
+  [ Luca Boccassi ]
+  * dh_installman: Avoid false positive language detection on
+    shared libs.
+
+  [ Translations ]
+  * Update Portuguese translation (Américo Monteiro)
+    (Closes: #1011256)
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 03 Jul 2022 09:04:23 +0000
+
+debhelper (13.7.1) unstable; urgency=medium
+
+  * debhelper.pod: Fix several typos.  Thanks to Guillem Jover
+    for pointing them out and proposing corrections.
+  * dh_installalternatives: Correct a file check that caused
+    false-positive rejections of valid alternatives files.  Thanks to
+    Hiroyuki YAMAMORI for reporting the bug and providing an initial
+    patch.  (Closes: #1009844)
+
+ -- Niels Thykier <niels@thykier.net>  Wed, 20 Apr 2022 06:17:57 +0000
+
+debhelper (13.7) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_installalternatives: Improve validation of alternative files to
+    catch some "obvious" copy-waste mistakes.
+  * dh: Invoke dh_installalternatives after dh_link in compat 14 or
+    later. Thanks to Colin Watson for the suggestion.
+    (Closes: #1002800)
+  * cmake.pm: Drop -DCMAKE_SKIP_RPATH=on in compat v14.  Thanks to
+    Vagrant Cascadian for the suggestion and the investigative work on
+    this topic.  (Closes: #1004939)
+  * debhelper-compat-upgrade-checklist.pod: New file.
+  * debhelper.pod: Move list of supported compat levels and the related
+    upgrade checklist into debhelper-compat-upgrade-checklist.pod.
+    This means you now need `man 7 debhelper-compat-upgrade-checklist`
+    to see the upgrade checklist.
+  * dh_installdebconf: Support -D/--define command line parameters
+    (mirroring those from dh_installdeb).
+  * Dh_Lib.pm: Cope with "?=" as assignment operator in substvars files
+    to be future proof with (possible) planned addition of "optional
+    substvars.  At the moment, debhelper will still always use "=" when
+    adding a substvar but it will now preserve "?=" operator if an
+    existing substvar is modified.
+
+  [ Guillem Jover ]
+  * autoconf.pm: Add support for autotest test suites by passing the
+    TESTSUITEFLAGS environment variable to `make test`.
+
+  [ Dave Jones ]
+  * Rewrite handling of stop services to use the `preinst` when using
+    --no-restart-after-upgrade.  This fixes a regression caused by
+    the fix for #989155.  (Closes: #994204)
+
+  [ Johannes Schauer Marin Rodrigues ]
+  * dh_installmenu: Respect DPKG_ROOT when checking for update-menus.
+    Note this implementation assumes update-menus is present both
+    inside and outside the chroot to activate.  If it is absent on
+    either side, the update-menus call is skipped.
+
+  [ Gioele Barabucci ]
+  * dh_installsysusers: Invoke systemd-sysusers even when DPKG_ROOT
+    is set (relying on `--root`).
+  * dh_installpam: In compat 14, install pam snippets into
+    `/usr/lib/pam.d` instead of `/etc/pam.d`.  Remember to remove
+    (now) obsolete conffiles when you bump to compat 14.
+
+  [ Andreas Hübner ]
+  * debhelper.pod: Correct spelling of DEB_BUILD_MAINT_OPTIONS.
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 17 Apr 2022 09:42:46 +0000
+
+debhelper (13.6) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_assistant: Avoid creating `debian/.debhelper` when the
+    which-build-system sub command is invoked.  Thanks to
+    Jelmer Vernooĳ for spotting that bug.
+  * dh_assistant: Add new active-compat-level command, which
+    outputs information about which compat level is declared
+    and active.  It also tells how the compat level was
+    declared.
+  * Dh_Lib.pm: Add new function, get_non_binnmu_date_epoch,
+    only needed for dh_strip_nondeterminism.
+  * dh_installcron: Add support for `cron.yearly` packaging
+    file.  Thanks to Martin-Éric Racine for the suggestion.
+    (Closes: #1000363)
+  * Dh_Lib.pm: Remove support for compat 5 and 6.
+  * debhelper.pod,debhelper-obsolete-compat.pod: Update to
+    reflect the new status for compat 5 and 6.
+
+  [ Guillem Jover ]
+  * dh: Add missing _ in execute_after example in POD.
+
+  [ Sandro Tosi ]
+  * dh_compress: Exclude .woff and .woff2 by default.
+
+  [ Translations ]
+  * Update Portuguese translation (Américo Monteiro)
+    (Closes: #1000719)
+
+ -- Niels Thykier <niels@thykier.net>  Mon, 20 Dec 2021 12:55:03 +0000
+
+debhelper (13.5.2) unstable; urgency=medium
+
+  [ Niels Thykier ]
+  * dh_installsystemd: Revert change to deploy systemd files into
+    usr/lib/systemd.  (Closes: #993316, #993759)
+  * dh_installinit: Ditto.
+  * dh_systemd_enable: Ditto.
+  * dh_systemd_start: Ditto.
+  * SequencerUtil.pm: Remove duplicate "-a" option to some commands.
+    Thanks to Christoph Berg for reporting the issue.
+    (Closes: #971761)
+  * dh_installdeb: Revert the change to rewrite `rm_conffiles` into
+    `remove-on-upgrade` due to it causing bugs in non-trivial cases.
+    (Closes: #994919)
+
+  [ Christoph Berg ]
+  * dh_installtmpfiles: Add missing option name in POD documentation.
+
+ -- Niels Thykier <niels@thykier.net>  Thu, 23 Sep 2021 16:44:25 +0000
+
+debhelper (13.5.1) unstable; urgency=medium
+
+  [ Paul Wise ]
+  * cmake.pm: make it possible to override dh provided ctest arguments
+
+  [ Niels Thykier ]
+  * cmake.pm: Add missing import which broke cmake related builds.
+    Thanks to Boyuan Yang for reporting the issue.
+    (Closes: #993345)
+
+ -- Niels Thykier <niels@thykier.net>  Tue, 31 Aug 2021 05:43:35 +0000
+
+debhelper (13.5) unstable; urgency=medium
+
+  * dh_installdeb: Install debian/conffiles in compat 12+ again
+    (undoing the compat 12 change saying dh_installdeb would ignore
+    this file).  The file can now be using for the activating the
+    `remove-on-upgrade` feature from dpkg 1.20.
+  * dh_installdeb: Automatically rewrite `rm_conffiles` into the
+    new `remove-on-upgrade` feature from dpkg when possible.
+  * cmake.pm: Pass `ARGS+=--verbose` to make when running tests
+    in the cmake+make variant except when "terse" is in
+    DEB_BUILD_OPTIONS.  Thanks to Paul Wise for the suggestion.
+    (Closes: #992623)
+  * python_support.pm: Remove obsolete dh addon.  It did nothing
+    but warn and nothing used it anymore.
+  * dh: Document debhelper provided dh addon sequences.
+  * single_binary.pm: New dh addon ("single-binary") that explicitly
+    activates the "single binary" work flow, where dh_auto_install
+    uses debian/<pkg> as default --destdir when there is only a
+    single binary package.  It will error out if used in a
+    source package building multiple binary packages.
+  * dh: Activate "single-binary" addon by default in compat levels
+    up to and including compat 14 when the source package only lists
+    one binary package in debian/control.  In compat 14, emit a warning
+    when this happens implicitly requesting users to explicitly enable
+    or disable the addon for single binary source packages to avoid
+    surprises in compat 15.
+  * dh_auto_install: In compat 15, remove special-case default for
+    --destdir for single binary source packages.  If the previous
+    default is desired, please use the "single-binary" dh addon or
+    explicitly pass --destdir to dh_auto_install.
+    (Closes: #971432)
+  * debian/control: Provide dh-sequence-single-binary.
+  * debhelper.pod: Document the dh_auto_install will change behaviour
+    in compat 15 for single binary packages and dh will warning about
+    that in compat 14.
+  * dh_assistant: New tool for assisting third-party tools.  At the
+    moment, it primarily supports introspection related features but
+    will hopefully be extended to support more use cases.
+    (Closes: #984900)
+
+ -- Niels Thykier <niels@thykier.net>  Mon, 30 Aug 2021 19:50:42 +0000
+
+debhelper (13.4.1) unstable; urgency=medium
+
+  [ Clint Adams ]
+  * autoscripts/*: Replace `which` with `command -v`.
+
+  [ Simon McVittie ]
+  * dh_installsystemd: Only merge /lib/systemd/system into /usr
+    for now.  (Closes: #992554)
+  * dh_systemd_enable: Ditto.
+
+  [ Johannes Schauer Marin Rodrigues ]
+  * autoscripts/postinst-init-nostart: Call invoke-rc.d when
+    a non-empty DPKG_ROOT is used.  (Closes: #992556)
+
+ -- Niels Thykier <niels@thykier.net>  Sat, 21 Aug 2021 09:01:00 +0000
+
+debhelper (13.4+nmu1) unstable; urgency=high
+
+  [ Sean Whitton ]
+  * Non-maintainer upload.
+  * Replace "use v5.28" with "use v5.24" in Dh_Lib.pm.
+    The change to "use v5.28" in 13.4 broke the test to distinguish 0755
+    from "0755" in the reset_perm_and_owner function, breaking builds.
+    Thanks Adrian Bunk and Ansgar for help isolating the problem.
+
+  [ Niels Thykier ]
+  * debian/changelog: Correct bug number in the 13.4 entry.
+
+ -- Sean Whitton <spwhitton@spwhitton.name>  Tue, 17 Aug 2021 13:34:02 -0700
+
+debhelper (13.4) unstable; urgency=medium
+
+  [ Dimitri John Ledkov ]
+  * dh_dwz: run in parallel across packages.  (Closes: !47)
+
+  [ Andrej Shadura ]
+  * Dh_Buildsystems.pm: Add bmake and mkcmake as third-party
+    build systems.  (Closes: !46)
+
+  [ Guillem Jover ]
+  * Dh_Buildsystems.pm: Add golang as a third-party build
+    system.  (Closes: #981106)
+
+  [ Niels Thykier ]
+  * autoscripts/*: Add support for DPKG_ROOT in systemd, tmpusers,
+    sysusers and init related snippets.  Based on an initial patch
+    from Helmut Grohne.  (Closes: #983566)
+  * autoscripts/*: Reorder conditions in some scripts to avoid
+    doing a redundant stat call when a script parameter can decide
+    to skip it.
+  * dh_gconf: Remove the command as it does nothing.
+    (Closes: #908845)
+  * doc/TODO: Remove reference to dh_gconf.
+  * root_sequence.pm: Remove dh_gconf from root sequence and declare
+    it as obsolete (causing errors from compat 14 if still referenced
+    in hook targets).
+  * man/po4a/po4a.cfg: Remove dh_gconf from translations.
+  * AddonAPI.pm: The declare_command_obsolete command now accepts an
+    "$error_compat" parameter to enable addons to choose which compat
+    level that will trigger an error (though it must be minimum 13).
+  * doc/PROGRAMMING: Update docs to reflect API change.
+  * debhelper.pod: Document that referencing dh_gconf in hook targets
+    will cause an error in compat 14.
+  * dh_fixperms: Correct permissions of files beneath usr/libexec to
+    be executable.  (Closes: #980325)
+  * dh_installtmpfiles: Only register tmpfiles ending with ".conf" as
+    tmpfiles in /usr/lib/tmpfiles.d and /etc/tmpfiles.d.  This ensures
+    that dh_installtmpfiles gracefully copes with e.g. README files
+    provided by systemd upstream.  (Closes: #986329)
+  * dh_installsystemd: Ditto (but only relevant in compat 12 or
+    earlier)
+  * cmake.pm: Pass -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF to cmake in
+    addition to -DCMAKE_FIND_PACKAGE_NO_PACKAGE_REGISTRY=ON as the
+    former is intended to replace the latter.  Thanks to Raul Tambre
+    for reporting the issue.  (Closes: #988973)
+  * Dh_Lib.pm: Bump version requirement to v5.28 to reflect the actual
+    requirements (the code was using v5.28 features).  Thanks to
+    Sérgio Basto for reporting the issue.
+  * dh_missing: Ditto.
+  * autoscripts/postinst-init,autoscripts/postinst-systemd-start: Use
+    "restart" instead of "start" when starting the services.  This
+    ensures a smooth transition from --restart-after-upgrade to
+    --no-restart-after-upgrade in dh_installinit and dh_installsystemd.
+    Thanks to Ryan Tandy for reporting the issue.
+    (Closes: #989155)
+  * dh_installsystemd: Remove usage of autoscripts/postinst-systemd-restart
+  * dh_installinit: Remove usage of autoscripts/postinst-init-restart
+  * autoscripts/autoscripts/postinst-systemd-restart: Removed.
+  * autoscripts/postinst-init-restart: Removed
+  * dh_installsystemd: Prefer /usr/lib/systemd/ to /lib/systemd.
+    (Closes: #987989)
+  * dh_systemd_enable: Ditto.
+  * dh_systemd_start: Ditto.
+  * dh_installinit: Ditto.
+  * dh_installsystemd: Merge /lib/systemd into /usr/lib/systemd if both
+    are present in the package staging directory (preferring the latter
+    in case of conflicts).  (Closes: #987989)
+  * dh_systemd_enable: Ditto.
+
+  [ Dominic Hargreaves ]
+  * perl_build.pm,perl_makemaker.pm: Make debhelper use the same perl
+    as it runs under (via Perl's $^X variable) when invoking the
+    upstream build system.  (Closes: !40, #966396)
+
+  [ Axel Beckert ]
+  * Always generate unique doc-base file names based on package name and
+    document ID. (Closes: #980903)
+
+ -- Niels Thykier <niels@thykier.net>  Tue, 17 Aug 2021 16:32:34 +0000
+
 debhelper (13.3.4) unstable; urgency=medium
 
   [ Jakub Wilk ]
@@ -164,7 +1437,7 @@ debhelper (13.1) unstable; urgency=low
   * dh_installman: Improve error messages and handling of broken
     section numbers.  Notably, the auto-detection no longer picks
     section numbers that look suspiciously like a version number
-    (or a date).  This can cause dh_installman to reject manpages
+    (or a date).  This can cause dh_installman to reject man pages
     if it can no longer guess a suitable section for the manpage
     Thanks to Paul Gevers for reporting the bug.
     (Closes: #958343)
@@ -2723,7 +3996,7 @@ debhelper (9.20160618) unstable; urgency=medium
     Thanks to Helmut Grohne for the report.
   * dh_installcatalogs: Apply patch from Helmut Grohne to
     explicitly trigger a new update-sgmlcatalog trigger,
-    since dpkg does not triger conffiles on package removal.
+    since dpkg does not trigger conffiles on package removal.
     (Closes: #825005)
   * dh_installcatalos: Apply patch from Helmut Grohne to
     remove autoscript for a transition that completed in
@@ -3883,7 +5156,7 @@ debhelper (8.9.14) unstable; urgency=low
 
 debhelper (8.9.13) unstable; urgency=low
 
-  * Pass CPPFLAGS to qmake. Closes: #646129 Thanks, Felix Geyert
+  * Pass CPPFLAGS to qmake. Closes: #646129 Thanks, Felix Geyer
   * dh_strip: Use build-id in /usr/lib/debug in v9.
     Closes: #642158 Thanks, Jakub Wilk
   * Spanish translation update. Closes: #636245 Thanks, Omar Campagne
@@ -7307,7 +8580,7 @@ debhelper (4.0.8) unstable; urgency=low
 debhelper (4.0.7) unstable; urgency=low
 
   * dh_strip: If a file is an ELF shared binary, does not have a .so.* in its
-    name, stirp it as a ELF binary. It seems that GNUstep has files of this
+    name, strip it as a ELF binary. It seems that GNUstep has files of this
     sort. See bug #35733 (not sufficient to close all of it).
 
  -- Joey Hess <joeyh@debian.org>  Wed, 22 May 2002 20:40:09 -0400
@@ -7364,7 +8637,7 @@ debhelper (4.0.0) unstable; urgency=low
 
   * dh_movefiles has long been a sore point in debhelper. Inherited
     from debstd, its interface and implementation suck, and I have maintained
-    it while never really deigning to use it. Now there is a remplacment:
+    it while never really deigning to use it. Now there is a replacement:
     dh_install, which ...
     - copies files, doesn't move them. Closes: #75360, #82649
     - doesn't have that whole annoying debian/package.files vs. debian/files
@@ -8340,7 +9613,7 @@ debhelper (2.1.9) unstable; urgency=low
   * dh_installmodules: corrected the code added to maintainer scripts so it
     does not call depmod -a. update-modules (which it always called)_
     handles calling depmod if doing so is appropriate. Packages built with
-    proir versions probably have issues on systems with non-modular
+    prior versions probably have issues on systems with non-modular
     kernels, and should be rebuilt. Closes: #71841
 
  -- Joey Hess <joeyh@debian.org>  Sun, 17 Sep 2000 14:40:45 -0700
@@ -9941,7 +11214,7 @@ debhelper (1.1.20) unstable; urgency=low
 
 debhelper (1.1.19) unstable; urgency=low
 
-  * dh_installmanpages: look at basename of man pacges specified on command
+  * dh_installmanpages: look at basename of man pages specified on command
     line to skip, for backwards compatibility.
 
  -- Joey Hess <joeyh@debian.org>  Thu, 10 Sep 1998 11:31:42 -0700
@@ -10891,8 +12164,8 @@ debhelper (0.8) unstable; urgency=low
 
 debhelper (0.7) unstable; urgency=low
 
-  * Sped up some things by removing unnecesary for loops.
-  * dh_installdocs: behavior modifcation: if there is a debian/TODO, it is
+  * Sped up some things by removing unnecessary for loops.
+  * dh_installdocs: behavior modification: if there is a debian/TODO, it is
     named like a debian/changelog file: if the package is a debian native
     package, it is installed as TODO. If the package is not a native package,
     it is installed as TODO.Debian.
@@ -10901,7 +12174,7 @@ debhelper (0.7) unstable; urgency=low
   * Added dh_undocumented program, which can set up undocumented.7 symlinks.
   * Moved dh_installdebfiles to come after dh_fixperms in the example rules
     files. (dh_installdebfiles makes sure it installs things with the proper
-    permissions, and this reorganization makes the file a bit more flexable
+    permissions, and this reorganization makes the file a bit more flexible
     in a few situations.)
 
  -- Joey Hess <joeyh@debian.org>  Mon, 13 Oct 1997 20:08:05 -0400

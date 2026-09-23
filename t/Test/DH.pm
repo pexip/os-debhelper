@@ -44,7 +44,7 @@ use Debian::Debhelper::Dh_Lib qw(!dirname);
 our @EXPORT = qw(
     each_compat_up_to_and_incl_subtest each_compat_subtest
     each_compat_from_and_above_subtest run_dh_tool
-    create_empty_file readlines
+    create_empty_file readlines copy_file
     error find_script non_deprecated_compat_levels
     each_compat_from_x_to_and_incl_y_subtest
 );
@@ -53,6 +53,13 @@ our ($TEST_DH_COMPAT);
 
 my $START_DIR = getcwd();
 my $TEST_DIR;
+
+
+sub copy_file {
+	my ($src, $dest, $mode) = @_;
+	$mode //= 0644;
+	return Debian::Debhelper::Dh_Lib::_install_file_to_path($mode, $src, $dest);
+}
 
 sub run_dh_tool {
     my (@cmd) = @_;
@@ -88,6 +95,7 @@ sub run_dh_tool {
 }
 
 sub _prepare_test_root {
+	my ($a_valid_compat_level) = @_;
     my $dir = tempdir(CLEANUP => 1);
     if (not mkdir("$dir/debian", 0777)) {
         error("mkdir $dir/debian failed: $!")
@@ -100,7 +108,7 @@ sub _prepare_test_root {
             debian/changelog
         );
         for my $file (@files) {
-            install_file($file, "${dir}/${file}");
+            copy_file($file, "${dir}/${file}") if -f $file;
         }
         if (@::TEST_DH_EXTRA_TEMPLATE_FILES) {
             my $test_dir = ($TEST_DIR //= dirname($0));
@@ -109,11 +117,17 @@ sub _prepare_test_root {
             for my $file (@::TEST_DH_EXTRA_TEMPLATE_FILES) {
                 if (index($file, '/') > -1) {
                     my $install_dir = dirname($file);
-                    install_dir($install_dir);
+                    mkdirs($install_dir);
                 }
-                install_file("${actual_dir}/${file}", "${dir}/${file}");
+                copy_file("${actual_dir}/${file}", "${dir}/${file}");
             }
         }
+		my $dctrl = "${dir}/debian/control";
+		my $placeholder = quotemeta('@DH_COMPAT_LEVEL@');
+		if ( -f $dctrl) {
+			system('sed', '-i', "s/${placeholder}/${a_valid_compat_level}/g", $dctrl) == 0
+				or error("sed -i s/${placeholder}/${a_valid_compat_level}/g ${dctrl} failed!?");
+		}
     }
     return $dir;
 }
@@ -128,7 +142,7 @@ sub each_compat_from_x_to_and_incl_y_subtest($$&) {
         if $high_compat > $highest;
     subtest '' => sub {
         # Keep $dir alive until the test is over
-        my $dir = _prepare_test_root;
+        my $dir = _prepare_test_root($high_compat);
         chdir($dir) or error("chdir($dir): $!");
         while ($compat <= $high_compat) {
             local $TEST_DH_COMPAT = $compat;

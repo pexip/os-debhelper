@@ -58,7 +58,7 @@ option.
       debian/I<package>@.timer
 
 If any of those files exists, they are installed into
-F<lib/systemd/system/> in the package build directory.
+F<usr/lib/systemd/system/> in the package build directory.
 
 =item debian/I<package>.tmpfile
 
@@ -66,14 +66,19 @@ Only used in compat 12 or earlier.  In compat 13+, this file is
 handled by L<dh_installtmpfiles(1)> instead.
 
 If this exists, it is installed into F<usr/lib/tmpfiles.d/> in the
-package build directory. Note that the C<tmpfiles.d> mechanism is
-currently only used by systemd.
+package build directory.
 
 =back
 
 =head1 OPTIONS
 
 =over 4
+
+=item B<-n>, B<--no-scripts>
+
+Do not modify F<postinst>/F<postrm>/F<prerm> scripts.
+
+Note: This option was silently ignored before debhelper/13.24.
 
 =item B<--no-enable>
 
@@ -212,7 +217,7 @@ sub has_sysv_equivalent {
 sub install_unit {
 	my ($package, $script, $pkgsuffix, $path, $installsuffix) = @_;
 	$installsuffix = $installsuffix || $pkgsuffix;
-	my $unit = pkgfile($package, $pkgsuffix);
+	my $unit = pkgfile({'named' => 1}, $package, $pkgsuffix);
 	return if $unit eq '';
 	install_dir($path);
 	install_file($unit, "${path}/${script}.${installsuffix}");
@@ -249,30 +254,31 @@ sub extract_key {
 sub list_installed_units {
 	my ($tmpdir, $aliases) = @_;
 
-	my $lib_systemd_system = "$tmpdir/lib/systemd/system";
 	my @installed;
 
-	return unless -d $lib_systemd_system;
-	opendir(my $dh, "$lib_systemd_system") or error("Cannot opendir($lib_systemd_system): $!");
+	foreach my $unitdir ("$tmpdir/lib/systemd/system", "$tmpdir/usr/lib/systemd/system") {
+		next unless -d $unitdir;
+		opendir(my $dh, "$unitdir") or error("Cannot opendir($unitdir): $!");
 
-	foreach my $name (readdir($dh)) {
-		my $path = "$lib_systemd_system/$name";
-		next unless -f $path;
-		if (-l "$path") {
-			my $dest = basename(readlink($path));
-			$aliases->{$dest} //= [ ];
-			push @{$aliases->{$dest}}, $name;
-		} else {
-			push @installed, $name;
+		foreach my $name (readdir($dh)) {
+			my $path = "$unitdir/$name";
+			next unless -f $path;
+			if (-l "$path") {
+				my $dest = basename(readlink($path));
+				$aliases->{$dest} //= [ ];
+				push @{$aliases->{$dest}}, $name;
+			} else {
+				push @installed, $name;
+			}
 		}
-	}
 
-	closedir($dh);
+		closedir($dh);
+	}
 	return @installed;
 }
 
 
-# PROMISE: DH NOOP WITHOUT internal(bug#950723) tmp(lib/systemd/system) tmp(usr/lib/tmpfiles.d) tmp(etc/tmpfiles.d) mount path service socket target tmpfile timer cli-options()
+# PROMISE: DH NOOP WITHOUT internal(bug#950723) tmp(lib/systemd/system) tmp(usr/lib/systemd/system) tmp(usr/lib/tmpfiles.d) tmp(etc/tmpfiles.d) mount path service socket target tmpfile timer cli-options()
 
 
 # Install package maintainer supplied unit files
@@ -290,11 +296,11 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 	my $name = $dh{NAME} // $package;
 
 	for my $type (qw(service target socket path timer)) {
-		install_unit($package, $name, $type, "$tmpdir/lib/systemd/system");
-		install_unit("${package}@", "${name}@", $type, "$tmpdir/lib/systemd/system");
+		install_unit($package, $name, $type, "$tmpdir/usr/lib/systemd/system");
+		install_unit("${package}@", "${name}@", $type, "$tmpdir/usr/lib/systemd/system");
 	}
 
-	install_unit($package, $name, 'mount', "$tmpdir/lib/systemd/system");
+	install_unit($package, $name, 'mount', "$tmpdir/usr/lib/systemd/system");
 	# In compat 13+, this is handled by dh_installtmpfiles
 	install_unit($package, $name, 'tmpfile', "$tmpdir/usr/lib/tmpfiles.d", 'conf') if compat(12);
 }
@@ -312,7 +318,7 @@ if (compat(12)) {
 		find({
 			wanted => sub {
 				my $name = $File::Find::name;
-				return unless -f $name;
+				return if not -f $name or not $name =~ m{[.]conf$};
 				push(@tmpfiles, basename($name)); },
 			no_chdir => 1,
 			}, @dirs) if @dirs;
@@ -363,9 +369,11 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 	# Must use while and shift because the loop alters the list.
 	while (@args) {
 		my $unit = shift @args;
-		my $path = "${tmpdir}/lib/systemd/system/${unit}";
-
-		error("Package '$package' does not install unit '$unit'.") unless (-f $path);
+		my $path = "${tmpdir}/usr/lib/systemd/system/${unit}";
+		unless (-f $path) {
+			$path = "${tmpdir}/lib/systemd/system/${unit}";
+			error("Package '$package' does not install unit '$unit'.") unless (-f $path);
+		}
 
 		# Skip template service files. Enabling, disabling, starting
 		# or stopping those services without specifying the instance
@@ -380,6 +388,10 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 		# only to suport a very specific use case in network-manager.
 		unless ($dh{NO_ALSO}) {
 			push @args, $_ for grep { !$seen{$_}++ } extract_key($path, 'Also');
+			# Ensure excluded units do not sneak back in via Also=.
+			foreach my $x (@{$dh{EXCLUDE}}) {
+				@args = grep !/(^|\/)$x$/, @args;
+			}
 		}
 
 		# Extract unit aliases.
@@ -402,7 +414,7 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 
 	my %options = ('snippet-order' => 'service');
 
-	if (@enable_units) {
+	if (not $dh{NOSCRIPTS} and @enable_units) {
 		for my $unit (@enable_units) {
 			my $snippet = $dh{NO_ENABLE} ? 'postinst-systemd-dont-enable' : 'postinst-systemd-enable';
 			autoscript($package, 'postinst', $snippet, { 'UNITFILE' => $unit }, \%options);
@@ -410,7 +422,7 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 		autoscript($package, 'postrm', 'postrm-systemd', {'UNITFILES' => join(' ', @enable_units) });
 	}
 
-	if (@start_units) {
+	if (not $dh{NOSCRIPTS} and @start_units) {
 		my $replace = { 'UNITFILES' => join(' ', @start_units) };
 
 		if ($dh{RESTART_AFTER_UPGRADE}) {
@@ -428,13 +440,12 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 			autoscript($package, 'postinst', 'postinst-systemd-start', $replace, \%options);
 		}
 
-		if ($dh{R_FLAG} || $dh{RESTART_AFTER_UPGRADE}) {
-			# stop service only on remove
-			autoscript($package, 'prerm', 'prerm-systemd-restart', $replace, \%options);
-		} elsif (!$dh{NO_START}) {
-			# always stop service
-			autoscript($package, 'prerm', 'prerm-systemd', $replace, \%options);
-		}
+		# stop service before upgrade, if requested
+		autoscript($package, 'preinst', 'preinst-systemd-stop', $replace, \%options)
+			unless ($dh{R_FLAG} || $dh{RESTART_AFTER_UPGRADE});
+
+		# stop service only on remove
+		autoscript($package, 'prerm', 'prerm-systemd-restart', $replace, \%options);
 
 		# Run this with "default" order so it is always after other
 		# service related autosnippets.

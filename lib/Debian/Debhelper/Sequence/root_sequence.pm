@@ -11,7 +11,8 @@ my $include_if_compat_X_or_newer = sub {
 };
 
 my @obsolete_command = (
-	$include_if_compat_X_or_newer->(11, 'dh_systemd_enable', 'dh_systemd_start'),
+	[13, $include_if_compat_X_or_newer->(11, 'dh_systemd_enable', 'dh_systemd_start')],
+	[14, 'dh_gconf'],
 );
 
 my @commands_controlled_by_deb_build_options = (
@@ -47,8 +48,8 @@ my @i = (qw{
 	dh_installinfo
 	dh_installinit
 },
-	$include_if_compat_X_or_newer->(13, 'dh_installtmpfiles'),
 	$include_if_compat_X_or_newer->(14, 'dh_installsysusers'),
+	$include_if_compat_X_or_newer->(13, 'dh_installtmpfiles'),
 	$include_if_compat_X_or_newer->(11, 'dh_installsystemd'),
 	$include_if_compat_X_or_newer->(12, 'dh_installsystemduser'),
 qw{
@@ -63,33 +64,46 @@ qw{
 	dh_installgsettings
 },
 	(!compat(11) ? qw(dh_installinitramfs) : qw()),
+	(compat(13) ? qw(dh_installalternatives) : qw()),
 qw{
-	dh_installalternatives
 	dh_bugfiles
 	dh_ucf
 	dh_lintian
-	dh_gconf
 	dh_icons
 	dh_perl
 	dh_usrlocal
 
 	dh_link
+},
+	(!compat(13) ? qw(dh_installalternatives) : qw()),
+qw{
 	dh_installwm
 	dh_installxfonts
-	dh_strip_nondeterminism
-	dh_compress
-	dh_fixperms
-	dh_missing
-});
+}, 	(!compat(13) ? qw() : qw(
+		dh_strip_nondeterminism
+		dh_compress
+		dh_fixperms
+)),
+	qw(dh_missing),
+);
 
 # Looking for dh_dwz, dh_strip, dh_makeshlibs, dh_shlibdeps (et al)?  They are
 # in the elf-tools addon.
-my @b=qw{
+my @b = (
+	(!compat(13) ? qw(
+		dh_fixperms
+		dh_strip_nondeterminism
+		dh_compress
+) : qw()),
+qw{
 	dh_installdeb
+},
+	(!compat(13) ? qw(dh_computeautosubstvars) : qw()),
+qw{
 	dh_gencontrol
 	dh_md5sums
 	dh_builddeb
-};
+});
 
 _add_sequence('build', SEQUENCE_ARCH_INDEP_SUBSEQUENCES, @bd);
 _add_sequence('install', SEQUENCE_ARCH_INDEP_SUBSEQUENCES, to_rules_target("build"), @i);
@@ -99,8 +113,11 @@ _add_sequence('clean', SEQUENCE_NO_SUBSEQUENCES, @bd_minimal, qw{
 	dh_clean
 });
 
-for my $command (@obsolete_command) {
-	declare_command_obsolete($command);
+for my $obsolete_command_spec (@obsolete_command) {
+	my ($error_compat, @cmds) = @{$obsolete_command_spec};
+	for my $command (@cmds) {
+		declare_command_obsolete($error_compat, $command);
+	}
 }
 
 for my $entry (@commands_controlled_by_deb_build_options) {

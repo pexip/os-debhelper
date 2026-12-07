@@ -83,13 +83,15 @@ This is the default in compat 13 and later.
 
 =cut
 
+# INTROSPECTABLE: CONFIG-FILES path(debian/not-installed)
+
 init(options => {
 	"list-missing" => \$dh{LIST_MISSING},
 	"fail-missing" => \$dh{FAIL_MISSING},
 	"sourcedir=s" => \$dh{SOURCEDIR},
 });
 
-my (@installed, %helpers, %helpers_basename);
+my (@installed, %helpers);
 
 my $srcdir = '.';
 if (defined($dh{SOURCEDIR})) {
@@ -202,8 +204,13 @@ if (@missing) {
 		my $basename = basename($file);
 		if (exists($seen_basename{$basename})) {
 			my $alt_source = $seen_basename{$basename};
+			if ($file eq $alt_source) {
+				warning("$file exists in $srcdir but is not installed to anywhere ");
+				warning("A file with an equivalent path was found but did not get installed. Note that dh_install prefers paths in ./ over paths in ./debian/tmp.");
+			} else {
 			$had_related_files //= [$file, $alt_source];
 			warning("$file exists in $srcdir but is not installed to anywhere (related file: \"$alt_source\")");
+			}
 		} else {
 			warning("$file exists in $srcdir but is not installed to anywhere ");
 		}
@@ -243,7 +250,7 @@ if (@missing) {
 	nonquiet_print('If the missing files are installed by another tool, please file a bug against it.');
 	nonquiet_print('When filing the report, if the tool is not part of debhelper itself, please reference the');
 	nonquiet_print('"Logging helpers and dh_missing" section from the "PROGRAMMING" guide for debhelper (10.6.3+).');
-	nonquiet_print('  (in the debhelper package: /usr/share/doc/debhelper/PROGRAMMING.gz)');
+	nonquiet_print('  (in the debhelper package: /usr/share/doc/debhelper/PROGRAMMING.md.gz)');
 	nonquiet_print("Be sure to test with dpkg-buildpackage -A/-B as the results may vary when only a subset is built");
 	nonquiet_print("If the omission is intentional or no other helper can take care of this consider adding the");
 	nonquiet_print("paths to debian/not-installed.");

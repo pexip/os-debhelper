@@ -27,7 +27,7 @@ files used by PAM into package build directories.
 
 =item debian/I<package>.pam
 
-Installed into etc/pam.d/I<package> in the package build directory.
+Installed into F<< etc/pam.d/I<package> >> in the package build directory.
 
 =back
 
@@ -38,7 +38,7 @@ Installed into etc/pam.d/I<package> in the package build directory.
 =item B<--name=>I<name>
 
 Look for files named debian/I<package>.I<name>.pam and install them as
-etc/pam.d/I<name>, instead of using the usual files and installing them
+F<<  etc/pam.d/I<name> >>, instead of using the usual files and installing them
 using the package name.
 
 =back
@@ -51,11 +51,13 @@ init();
 
 foreach my $package (@{$dh{DOPACKAGES}}) {
 	my $tmp=tmpdir($package);
-	my $pam=pkgfile($package,"pam");
+	my $pam = pkgfile({'named' => 1}, $package, "pam");
+
+	my $pamd_dir="/etc/pam.d";
 
 	if ($pam ne '') {
-		install_dir("$tmp/etc/pam.d");
-		install_file($pam,"$tmp/etc/pam.d/".pkgfilename($package));
+		install_dir("$tmp/$pamd_dir");
+		install_file($pam,"$tmp/$pamd_dir/".pkgfilename($package));
 	}
 }
 

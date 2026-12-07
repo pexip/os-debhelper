@@ -228,6 +228,7 @@ sub rules_explicit_target {
 	my ($target) = @_;
 
 	if (! $RULES_PARSED) {
+		Debian::Debhelper::Dh_Lib::assert_unsafe_execution_is_ok();
 		my $processing_targets = 0;
 		my $not_a_target = 0;
 		my $current_target;
@@ -242,13 +243,21 @@ sub rules_explicit_target {
 						# .PHONY it will be defined too but that's ok.
 						# $2 contains target dependencies if any.
 						$current_target = $1;
-						$EXPLICIT_TARGETS{$current_target} = ($2) ? 1 : 0;
+						$EXPLICIT_TARGETS{$current_target} = [($2) ? 1 : 0, 'debian/rules'];
 					} else {
 						if (defined($current_target)) {
 							if (m/^#/) {
 								# Check if target has commands to execute
 								if (m/^#\s*(commands|recipe) to execute/) {
-									$EXPLICIT_TARGETS{$current_target} = 1;
+									my $where;
+									if (m{from ["'](\S+)["'], line \d+}) {
+										# The line is the first line of the recipe and not the target
+										# definition. To keep things simple, we just do not report the line
+										$where = [1, $1];
+									} else {
+										 $where = [1, 'debian/rules'];
+									}
+									$EXPLICIT_TARGETS{$current_target} = $where;
 								}
 							} else {
 								# Target parsed.
@@ -269,7 +278,8 @@ sub rules_explicit_target {
 		$RULES_PARSED = 1;
 	}
 
-	return $EXPLICIT_TARGETS{$target};
+	return $EXPLICIT_TARGETS{$target}[0] if exists($EXPLICIT_TARGETS{$target});
+	return;
 }
 
 sub extract_skipinfo {
@@ -353,6 +363,7 @@ sub compute_selected_addons {
 	my $sequence_type = sequence_type($sequence_name);
 
 	my %addon_constraints = %{ Debian::Debhelper::Dh_Lib::bd_dh_sequences() };
+	my %explicitly_managed;
 
 	# Inject elf-tools early as other addons rely on their presence and it historically
 	# has been considered a part of the "core" sequence.
@@ -418,13 +429,41 @@ sub compute_selected_addons {
 			error("Invalid request to load the sequence \"root-sequence\": Do not reference it directly");
 		}
 		if ($request =~ s/^[+]//) {
+			# Normalize "_" to "-" in the name.
+			$request =~ tr/_/-/;
 			$flush_disable_cache->() if %disabled_addons;
+			$explicitly_managed{$request} = 1;
 			push(@enabled_addons, $request) if not $enabled{$request}++;
 		} elsif ($request =~ s/^-//) {
+			# Normalize "_" to "-" in the name.
+			$request =~ tr/_/-/;
+			$explicitly_managed{$request} = 1;
 			$disabled_addons{$request} = 1;
 		} else {
 			error("Internal error: Invalid add-on request: $request (Missing +/- prefix)");
 		}
+	}
+
+	if (compat(14, 1) && getpackages() == 1 && !exists($explicitly_managed{'single-binary'})) {
+		if (not compat(13, 1)) {
+			warning("Implicitly activating single-binary dh addon for backwards compatibility.  In compat 15+,");
+			warning("this fallback will *not* happen automatically. The dh_auto_install tool will instead use a");
+			warning("different default for --destdir unless the single-binary add-on is active,");
+			warning("which can cause the source to produce an empty binary package");
+			warning();
+			warning('To keep the existing behaviour (compat 13), please activate the single-binary addon explicitly.');
+			warning('This can be done by adding "dh-sequence-single-binary" to Build-Depends or passing');
+			warning('--with=single-binary to dh.');
+			warning();
+			warning('If you have solved this issue differently (e.g., by passing --destdir explicitly to');
+			warning('dh_auto_install or not using dh_auto_install at all) and want to silence this warning');
+			warning('without activating the addon, you can do that by passing --without=single-binary to dh');
+			warning('to explicitly acknowledge the change.');
+			warning();
+			warning('Please see the description of the "single-binary" in "man dh" for more details of what');
+			warning('it does and why this is changing from implicit behaviour to explicitly opt-in.');
+		}
+		push(@enabled_addons, 'single-binary');
 	}
 
 	$flush_disable_cache->() if %disabled_addons;
@@ -452,25 +491,30 @@ sub load_sequence_addon {
 
 sub check_for_obsolete_commands {
 	my ($full_sequence) = @_;
-	my ($found_obsolete_targets);
+	my ($found_obsolete_targets, $min_compat);
 	for my $command (@{$full_sequence}) {
 		if (exists($Debian::Debhelper::DH::SequenceState::obsolete_command{$command})) {
-			my $addon_name = $Debian::Debhelper::DH::SequenceState::obsolete_command{$command};
+			my $addon_name = $Debian::Debhelper::DH::SequenceState::obsolete_command{$command}[1];
 			error("The addon ${addon_name} claimed that $command was obsolete, but it is not!?");
 		}
 	}
 	for my $command (sort(keys(%Debian::Debhelper::DH::SequenceState::obsolete_command))) {
+		my ($addon_name, $error_compat) = @{$Debian::Debhelper::DH::SequenceState::obsolete_command{$command}};
+		$addon_name = 'debhelper' if $addon_name eq 'root-sequence';
 		for my $prefix (qw(execute_before_ execute_after_ override_)) {
 			for my $suffix ('', '-arch', '-indep') {
 				my $target = "${prefix}${command}${suffix}";
 				if (defined(rules_explicit_target($target))) {
 					$found_obsolete_targets = 1;
-					warning("The target ${target} references a now obsolete command and will not be run!");
+					$min_compat //= $error_compat;
+					$min_compat = $error_compat if $error_compat < $min_compat;
+					warning("The target ${target} references a now obsolete command and will not be run!"
+							. " (Marked by ${addon_name}, will be an error in compat $error_compat)");
 				}
 			}
 		}
 	}
-	if ($found_obsolete_targets and not compat(12)) {
+	if ($found_obsolete_targets and not compat($min_compat - 1)) {
 		error("Aborting due to left over override/hook targets for now removed commands.");
 	}
 	return;
@@ -499,10 +543,10 @@ sub run_sequence_command_and_exit_on_failure {
 
 
 sub run_hook_target {
-	my ($target_stem, $min_compat_level, $command, $packages, @opts) = @_;
+	my ($target_stem, $min_compat_level, $command, $packages, $full_command, @opts) = @_;
 	my @todo = @{$packages};
 	foreach my $override_type (undef, "arch", "indep") {
-		@todo = _run_injected_rules_target($target_stem, $override_type, $min_compat_level, $command, \@todo, @opts);
+		@todo = _run_injected_rules_target($target_stem, $override_type, $min_compat_level, $command, \@todo, $full_command, @opts);
 	}
 	return @todo;
 }
@@ -510,7 +554,7 @@ sub run_hook_target {
 # Tries to run an override / hook target for a command. Returns the list of
 # packages that it was unable to run the target for.
 sub _run_injected_rules_target {
-	my ($target_stem, $override_type, $min_compat_level, $command, $packages, @options) = @_;
+	my ($target_stem, $override_type, $min_compat_level, $command, $packages, $full_command, @options) = @_;
 
 	my $rules_target = $target_stem .
 		(defined $override_type ? "-".$override_type : "");
@@ -563,9 +607,24 @@ sub _run_injected_rules_target {
 	# inside the target.
 	$ENV{DH_INTERNAL_OPTIONS}=join("\x1e", @options);
 	$ENV{DH_INTERNAL_OVERRIDE}=$command;
+	my @typoed_names = (
+		'DH_OVERRIDEN_COMMAND',
+		'DH_OVERIDEN_COMMAND',
+		'DH_OVERIDDEN_COMMAND',
+	);
+	if ($full_command and @{$full_command}) {
+		$ENV{$_} = qq{\@echo 'error: The variable is spelled DH_OVERRIDDEN_COMMAND' >&2 ; exit 1} for @typoed_names;
+		$ENV{DH_OVERRIDDEN_COMMAND} = escape_shell(@{$full_command});
+	} else {
+		$ENV{$_} = qq{\@echo 'error: DH_OVERRIDDEN_COMMAND is not defined for ${rules_target} (also, there is a typo in the variable name)' >&2 ; exit 1}
+			for @typoed_names;
+		$ENV{DH_OVERRIDDEN_COMMAND} = qq{\@echo 'error: DH_OVERRIDDEN_COMMAND is not defined for ${rules_target}' >&2 ; exit 1};
+	}
 	run_sequence_command_and_exit_on_failure("debian/rules", $rules_target);
 	delete $ENV{DH_INTERNAL_OPTIONS};
 	delete $ENV{DH_INTERNAL_OVERRIDE};
+	delete $ENV{DH_OVERRIDDEN_COMMAND};
+	delete $ENV{$_} for @typoed_names;
 
 	# Update log for overridden command now that it has
 	# finished successfully.
@@ -650,8 +709,6 @@ sub parse_dh_cmd_options {
 
 sub run_through_command_sequence {
 	my ($full_sequence, $startpoint, $logged, $options, $all_packages, $arch_packages, $indep_packages) = @_;
-
-	my $command_opts = \%Debian::Debhelper::DH::SequenceState::command_opts;
 	my $stoppoint = $#{$full_sequence};
 
 	# Now run the commands in the sequence.
@@ -696,14 +753,15 @@ sub run_through_command_sequence {
 			next;
 		}
 
+		my @full_command = _full_command($command, @opts);
 		my @full_todo = @todo;
-		run_hook_target("execute_before_${command}", 10, $command, \@full_todo, @opts);
+		run_hook_target("execute_before_${command}", 10, $command, \@full_todo, undef, @opts);
 
 		# Check for override targets in debian/rules, and run instead of
 		# the usual command. (The non-arch-specific override is tried first,
 		# for simplest semantics; mixing it with arch-specific overrides
 		# makes little sense.)
-		@todo = run_hook_target("override_${command}", undef, $command, \@full_todo, @opts);
+		@todo = run_hook_target("override_${command}", undef, $command, \@full_todo, \@full_command, @opts);
 
 		if (@todo and not _can_skip_command($command, @todo)) {
 			# No need to run the command for any packages handled by the
@@ -714,18 +772,45 @@ sub run_through_command_sequence {
 					push @opts, "-N$package";
 				}
 			}
+			# Re-compute full-command since the list of affected packages might have changed
+			@full_command = _full_command($command, @opts);
 			if (not should_skip_due_to_dpo($command, Debian::Debhelper::Dh_Lib::_format_cmdline($command, @opts))) {
-				my @cmd_options;
-				# Include additional command options if any
-				push(@cmd_options, @{$command_opts->{$command}})
-					if exists($command_opts->{$command});
-				push(@cmd_options, @opts);
-				run_sequence_command_and_exit_on_failure($command, @cmd_options);
+				run_sequence_command_and_exit_on_failure(@full_command);
 			}
 		}
 
-		run_hook_target("execute_after_${command}", 10, $command, \@full_todo, @opts);
+		run_hook_target("execute_after_${command}", 10, $command, \@full_todo, undef, @opts);
 	}
+}
+
+sub _full_command {
+	my ($command, @opts) = @_;
+	my $command_opts = \%Debian::Debhelper::DH::SequenceState::command_opts;
+	my @cmd_options;
+	# Include additional command options (from add-ons) if any
+	push(@cmd_options, @{$command_opts->{$command}})
+		if exists($command_opts->{$command});
+	push(@cmd_options, @opts);
+	return ($command, _remove_dup_pkg_options(@cmd_options))
+}
+
+sub _remove_dup_pkg_options {
+	my (@options) = @_;
+	my @filtered_options;
+	my $arch = 0;
+	my $indep = 0;
+	for my $option (@options) {
+		if ($option eq '-a' or $option eq '--arch') {
+			next if $arch;
+			$arch = 1;
+		}
+		if ($option eq '-i' or $option eq '--indep') {
+			next if $indep;
+			$indep = 1;
+		}
+		push(@filtered_options, $option);
+	}
+	return @filtered_options;
 }
 
 
@@ -793,6 +878,9 @@ sub _stamp_target {
 				for my $opt (@behavior_options) {
 					return 0 if exists($Debian::Debhelper::DH::SequenceState::seen_options{$opt});
 				}
+			} elsif ($type eq 'path') {
+				next if $need =~ m{(?:\A|.*/)[.][.]?(?:/.*|\Z)};
+				return 0 if -e $need;
 			} elsif ($type eq 'buildsystem') {
 				require Debian::Debhelper::Dh_Buildsystems;
 				my $system = Debian::Debhelper::Dh_Buildsystems::load_buildsystem(undef, $need);

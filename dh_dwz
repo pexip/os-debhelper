@@ -80,6 +80,8 @@ test"-cycles) rather than optimizing for size.
 
 =cut
 
+# INTROSPECTABLE: CONFIG-FILES NONE
+
 my $create_multifile = 'auto';
 
 init(options => {
@@ -88,8 +90,20 @@ init(options => {
 
 # This variable can be used to turn off stripping (see Policy).
 exit 0 if get_buildoption('nostrip');
+if (not has_tool('dwz')) {
+    warning("Assuming bootstrap scenario and skipping regular dh_dwz feature, since dwz is not in PATH!");
+    exit 0;
+}
 
 my @elf_files;
+
+sub has_tool {
+	my ($cmd) = @_;
+	for my $p (split(m/:/, $ENV{PATH})) {
+		return 1 if -f -x "${p}/${cmd}";
+	}
+	return 0;
+}
 
 sub testfile {
 	my $fn = $_;
@@ -110,7 +124,8 @@ sub testfile {
 	return;
 }
 
-for my $package (@{$dh{DOPACKAGES}}) {
+on_items_in_parallel(\@{$dh{DOPACKAGES}}, sub {
+foreach my $package (@_) {
 	my $tmp = tmpdir($package);
 
 	next if not -d $tmp;
@@ -134,13 +149,14 @@ for my $package (@{$dh{DOPACKAGES}}) {
 		doit('dwz', @dwz_options, @{$dh{U_PARAMS}}, '--', @{$unique_files});
 		if ( -f "${tmp}/${m}") {
 			doit($objcopy, '--compress-debug-sections', "${tmp}/${m}");
+			reset_perm_and_owner(0644, "${tmp}/${m}");
 		} else {
 			error("dwz failed to create a multifile as requested") if $create_multifile ne 'auto';
 			warning("No dwz multifile created, but not explicitly requested either so ignoring it.");
 			warning("Common issues include no debug information at all (missing -g) and");
 			warning("compressed debug information (#931891).");
 			# Clean up after ourselves to avoid leaving empty directories in packages
-			doit('rmdir', '-p', '--ignore-fail-on-non-empty', "${tmp}/usr/lib/debug/.dwz/${ma_dir}");
+			doit('rmdir', '-p', '--ignore-fail-on-non-empty', "${tmp}/${dwz_dir}");
 		}
 	} else {
 		xargs($unique_files, 'dwz', @{$dh{U_PARAMS}}, '--');
@@ -156,7 +172,7 @@ for my $package (@{$dh{DOPACKAGES}}) {
 		# Make new hardlink.
 		doit('ln', '-f', $target, $hardlink);
 	}
-}
+}});
 
 =head1 SEE ALSO
 

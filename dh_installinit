@@ -64,14 +64,13 @@ etc/init/I<package>.conf in the package build directory.
 
 =item debian/I<package>.service
 
-If this exists, it is installed into lib/systemd/system/I<package>.service in
+If this exists, it is installed into F<< usr/lib/systemd/system/I<package>.service >> in
 the package build directory. Only used in compat levels 10 and below.
 
 =item debian/I<package>.tmpfile
 
 If this exists, it is installed into usr/lib/tmpfiles.d/I<package>.conf in the
-package build directory. (The tmpfiles.d mechanism is currently only used
-by systemd.) Only used in compat levels 10 and below.
+package build directory. Only used in compat levels 10 and below.
 
 =back
 
@@ -142,8 +141,8 @@ Only call B<update-rc.d>. Useful for rcS scripts.
 =item B<--no-enable>
 
 Disable the init script on purge, but do not enable them on install.
-This implies a versioned dependency on B<< init-system-helpers (E<gt>=
-1.51) >> as it is the first (functional) version that supports
+B<Note> that this requires B<< init-system-helpers E<gt>=
+1.51 >> as it is the first (functional) version that supports
 B<< update-rc.d E<lt>scriptE<gt> defaults-disabled >>.
 
 B<Note> that this option does not affect whether the services are
@@ -275,22 +274,22 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 	}       
 
 	my $service='';
-	$service=pkgfile($package,"service") if compat(10);
+	$service=pkgfile({'named' => 1}, $package, "service") if compat(10);
 	if ($service ne '' && ! $dh{ONLYSCRIPTS}) {
-		my $path="$tmp/lib/systemd/system";
+		my $path="$tmp/usr/lib/systemd/system";
 		install_dir($path);
 		install_file($service, "$path/$script.service");
 	}
 
 	my $tmpfile='';
-	$tmpfile=pkgfile($package,"tmpfile") if compat(10);
+	$tmpfile=pkgfile({'named' => 1}, $package,"tmpfile") if compat(10);
 	if ($tmpfile ne '' && ! $dh{ONLYSCRIPTS}) {
 		my $path="$tmp/usr/lib/tmpfiles.d";
 		install_dir($path);
 		install_file($tmpfile, "$path/$script.conf");
 	}
 
-	my $job=pkgfile($package,"upstart");
+	my $job=pkgfile({'named' => 1}, $package,"upstart");
 	if ($job ne '' and not compat(11)) {
 		isnative($package); # For the side-effect of setting $dh{VERSION}
 		warning("Detected an upstart file; these are no longer supported by dh_installinit in compat 11");
@@ -307,14 +306,14 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 		install_file($job, "$tmp/etc/init/$jobfile.conf");
 	}
 
-	my $default=pkgfile($package,'default');
+	my $default=pkgfile({'named' => 1}, $package,'default');
 	if ($default ne '' && ! $dh{ONLYSCRIPTS}) {
 		install_dir("$tmp/etc/default");
 		install_file($default, "$tmp/etc/default/$script");
 	}
 
-	my $init=pkgfile($package,$scriptsrc) || pkgfile($package,"init") ||
-		pkgfile($package,"init.d");
+	my $init=pkgfile({'named' => 1}, $package,$scriptsrc) || pkgfile({'named' => 1}, $package,"init") ||
+		pkgfile({'named' => 1}, $package,"init.d");
 
 	if ($init ne '' && ! $dh{ONLYSCRIPTS}) {
 		install_dir("$tmp/etc/init.d");
@@ -357,7 +356,6 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 		my $update_rcd_params = compat(11) ? '' : '--skip-systemd-native ';
 		if ($dh{NO_ENABLE}) {
 			$params = 'defaults-disabled';
-			addsubstvar($package, "misc:Depends", "init-system-helpers (>= 1.51)");
 		}
 
 		if (defined($dh{U_PARAMS}) and @{$dh{U_PARAMS}}) {
@@ -366,57 +364,34 @@ foreach my $package (@{$dh{DOPACKAGES}}) {
 		}	
 		
 		if (! $dh{NOSCRIPTS}) {
+			my $replace = {
+				'SCRIPT' => $script,
+				'INITPARMS' => $params,
+				'ERROR_HANDLER' => $dh{ERROR_HANDLER},
+				'INVOKE_RCD_PARAMS' => $update_rcd_params,
+			};
+			autoscript($package, 'preinst', 'preinst-init-chmod', $replace, \%snippet_options);
+
 			if (! $dh{NO_START}) {
 				if ($dh{RESTART_AFTER_UPGRADE}) {
 					# update-rc.d, and restart (or
 					# start if new install) script
-					autoscript($package, 'postinst', 'postinst-init-restart',
-						{
-							'SCRIPT' => $script, 'INITPARMS' => $params, 'ERROR_HANDLER' => $dh{ERROR_HANDLER},
-							'INVOKE_RCD_PARAMS' => $update_rcd_params,
-						},
-						\%snippet_options);
+					autoscript($package, 'postinst', 'postinst-init-restart', $replace, \%snippet_options);
 				}
 				else {
 					# update-rc.d, and start script
-					autoscript($package, 'postinst', 'postinst-init',
-						{
-							'SCRIPT' => $script, 'INITPARMS' => $params, 'ERROR_HANDLER' => $dh{ERROR_HANDLER},
-							'INVOKE_RCD_PARAMS' => $update_rcd_params,
-						},
-						\%snippet_options);
+					autoscript($package, 'postinst', 'postinst-init', $replace, \%snippet_options);
 				}
-			
-				if ($dh{R_FLAG} || $dh{RESTART_AFTER_UPGRADE}) {
-					# stops script only on remove
-					autoscript($package, 'prerm', 'prerm-init-norestart',
-						{
-							'SCRIPT' => $script, 'ERROR_HANDLER' => $dh{ERROR_HANDLER},
-							'INVOKE_RCD_PARAMS' => $update_rcd_params,
-						},
-						\%snippet_options);
-				}
-				else {
-					# always stops script
-					autoscript($package, 'prerm', 'prerm-init',
-						{
-							'SCRIPT' => $script, 'ERROR_HANDLER' => $dh{ERROR_HANDLER},
-							'INVOKE_RCD_PARAMS' => $update_rcd_params,
-						},
-						\%snippet_options);
-				}
-				# The --skip-systemd-native option requires
-				# init-system-helpers (>= 1.54) and since we need it
-				# from prerm we need init-system-helpers to have been
-				# unpacked before the package is being unpacked.
-				addsubstvar($package, 'misc:Pre-Depends', 'init-system-helpers (>= 1.54~)')
-					if $update_rcd_params !~ m/^\s*$/;
+
+				autoscript($package, 'preinst', 'preinst-init-stop', $replace, \%snippet_options)
+					unless ($dh{R_FLAG} || $dh{RESTART_AFTER_UPGRADE});
+
+				# stops script only on remove
+				autoscript($package, 'prerm', 'prerm-init-norestart', $replace, \%snippet_options);
 			}
 			else {
 				# just update-rc.d
-				autoscript($package,"postinst", "postinst-init-nostart",
-					{ 'SCRIPT' => $script, 'INITPARMS' => $params, 'ERROR_HANDLER' => $dh{ERROR_HANDLER} },
-					\%snippet_options);
+				autoscript($package,"postinst", "postinst-init-nostart", $replace, \%snippet_options);
 			}
 
 			# removes rc.d links

@@ -143,12 +143,15 @@ sub insert_after {
 sub remove_command {
 	my ($command) = @_;
 	# Implement if actually needed (I *think* it basically means to transform dh_foo to dh_foo -a/-i)
+	# Remember to adapt the `commands_removed_by_sequence` logic to handle this one as well.
 	_assert_not_conditional_sequence_addon('remove_command');
 	my @affected_sequences = _sequences_containing_cmd($command);
 	@affected_sequences = _filter_sequences_for_conditional_add_ons(@affected_sequences);
 	return 1 if not @affected_sequences;
 	for my $seq (@affected_sequences) {
-		$seq->remove_command($command);
+		if ($seq->remove_command($command)) {
+			$Debian::Debhelper::DH::SequenceState::commands_removed_by_sequence{$command} = $DH_INTERNAL_ADDON_NAME;
+		}
 	}
 	return 1;
 }
@@ -167,7 +170,7 @@ sub add_command {
 }
 sub add_command_at_end {
 	my ($command, $sequence) = @_;
-	_assert_not_conditional_sequence_addon('add_command');
+	_assert_not_conditional_sequence_addon('add_command_at_end');
 	_register_cmd_added_by_addon($command);
 	if (not exists($Debian::Debhelper::DH::SequenceState::sequences{$sequence})) {
 		_add_sequence($sequence, SEQUENCE_NO_SUBSEQUENCES, _seq_cmd($command));
@@ -210,9 +213,18 @@ sub remove_command_options {
 }
 
 sub declare_command_obsolete {
-	my ($command) = @_;
+	my ($error_compat, $command) = @_;
+	if (not defined($command) and defined($error_compat)) {
+		# Backwards compat - originally this only accepted one command.
+		$command = $error_compat;
+		$error_compat = 13;
+	}
+	if ($error_compat < 13) {
+		error("Minimum error compat is 13 (got ${error_compat} for command: ${command})");
+	}
 	_assert_not_conditional_sequence_addon('declare_command_obsolete');
-	$Debian::Debhelper::DH::SequenceState::obsolete_command{$command} = $DH_INTERNAL_ADDON_NAME;
+	$Debian::Debhelper::DH::SequenceState::obsolete_command{$command} = [$DH_INTERNAL_ADDON_NAME, $error_compat];
+	$Debian::Debhelper::DH::SequenceState::commands_removed_by_sequence{$command} = '';
 	return 1;
 }
 

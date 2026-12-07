@@ -6,7 +6,7 @@
 
 package Debian::Debhelper::Dh_Lib;
 
-use v5.24;
+use v5.28;
 use warnings;
 use utf8;
 
@@ -14,10 +14,11 @@ use utf8;
 # Debian#971362 comes around.
 no feature 'unicode_strings';
 
+use Errno qw(ENOENT);
 
 use constant {
 	# Lowest compat level supported
-	'MIN_COMPAT_LEVEL' => 5,
+	'MIN_COMPAT_LEVEL' => 7,
 	# Lowest compat level that does *not* cause deprecation
 	# warnings
 	'LOWEST_NON_DEPRECATED_COMPAT_LEVEL' => 10,
@@ -25,7 +26,7 @@ use constant {
 	# relations for.
 	'LOWEST_VIRTUAL_DEBHELPER_COMPAT_LEVEL' => 9,
 	# Highest compat level permitted
-	'MAX_COMPAT_LEVEL' => 14,
+	'MAX_COMPAT_LEVEL' => 15,
 	# Magic value for xargs
 	'XARGS_INSERT_PARAMS_HERE' => \'<INSERT-HERE>', #'# Hi emacs.
 	# Magic value for debhelper tools to request "current version"
@@ -54,7 +55,7 @@ use constant {
 	'DBGSYM_PACKAGE_TYPE' => DEFAULT_PACKAGE_TYPE,
 	# Lowest compat level supported that is not scheduled for removal.
 	# - Set to MIN_COMPAT_LEVEL when there are no pending compat removals.
-	'MIN_COMPAT_LEVEL_NOT_SCHEDULED_FOR_REMOVAL' => 7,
+	'MIN_COMPAT_LEVEL_NOT_SCHEDULED_FOR_REMOVAL' => MIN_COMPAT_LEVEL,
 };
 
 
@@ -99,6 +100,7 @@ qw(
 
 	complex_doit
 	escape_shell
+	get_build_tool
 ),
 	# Logging/messaging/error handling
 qw(
@@ -122,8 +124,11 @@ qw(
 	package_binary_arch
 	package_declared_arch
 	package_multiarch
+	package_is_essential
 	package_section
 	package_arch
+	package_type
+	package_field
 	process_pkg
 	compute_doc_main_package
 	isnative
@@ -133,6 +138,7 @@ qw(
 qw(
 	basename
 	dirname
+	mkdirs
 	install_file
 	install_prog
 	install_lib
@@ -156,6 +162,8 @@ qw(
 	glob_expand_error_handler_warn_and_discard
 	glob_expand_error_handler_silently_ignore
 	glob_expand_error_handler_reject_nomagic_warn_discard
+
+	%SYSTEM_DEFAULT_PATH_DIRS
 ),
 	# Generate triggers, substvars, maintscripts, build-time temporary files
 qw(
@@ -163,6 +171,7 @@ qw(
 	autotrigger
 	addsubstvar
 	delsubstvar
+	ensure_substvars_are_present
 
 	generated_file
 	restore_file_on_clean
@@ -193,6 +202,7 @@ qw(
 qw(
 	open_gz
 	get_source_date_epoch
+	get_non_binnmu_date_epoch
 	deprecated_functionality
 ),
 	# Special-case functionality (e.g. tool specific), debhelper(-core) functionality and deprecated functions
@@ -202,6 +212,7 @@ qw(
 	write_log
 	commit_override_log
 	debhelper_script_subst
+	debhelper_script_per_package_subst
 	is_make_jobserver_unavailable
 	clean_jobserver_makeflags
 	set_buildflags
@@ -225,6 +236,8 @@ our $PKGVERSION_REGEX = qr/
                  (?: - [0-9A-Za-z.+:~]+ )*   # Optional debian revision (+ upstreams versions with hyphens)
                           /xoa;
 our $MAINTSCRIPT_TOKEN_REGEX = qr/[A-Za-z0-9_.+]+/o;
+our $ME = basename($0);
+our $TOOL_NAME = $ME;
 
 # From Policy 5.1:
 #
@@ -239,12 +252,23 @@ our $DEB822_FIELD_REGEX = qr/
     /xoa;
 
 our $PARSE_DH_SEQUENCE_INFO = 0;
+# Safety valve for `dh_assistant`. Not intended for anyone else.
+our $ALLOW_UNSAFE_EXECUTION = 1;
+
+our %SYSTEM_DEFAULT_PATH_DIRS = map { $_ => 1 } qw(
+	/usr/bin
+	/bin
+	/usr/sbin
+	/sbin
+	/usr/games
+);
+
 
 # We need logging in compat 9 or in override/hook targets (for --remaining-packages to work)
 # - This option is a global toggle to disable logs for special commands (e.g. dh or dh_clean)
 # It is initialized during "init".  This implies that commands that never calls init are
 # not dh_* commands or do not need the log
-my $write_log = undef;
+our $WRITE_LOG = undef;
 
 sub init {
 	my %params=@_;
@@ -272,7 +296,10 @@ sub init {
 			if (! $dh{BLOCK_NOOP_WARNINGS}) {
 				warning("You asked that all arch in(dep) packages be built, but there are none of that type.");
 			}
-			exit(0);
+			exit(0) if not $params{'allow_empty_package_selection'};
+			$dh{'_EMPTY_SELECTION'} = 1;
+			# Ensure `DOPACKAGES` is at least defined
+			$dh{DOPACKAGES} = [];
 		}
 		# Clear @ARGV so we do not hit the expensive case below
 		@ARGV = ();
@@ -331,7 +358,9 @@ sub init {
 
 	# Check if packages to build have been specified, if not, fall back to
 	# the default, building all relevant packages.
-	if (! defined $dh{DOPACKAGES} || ! @{$dh{DOPACKAGES}}) {
+	$dh{DOPACKAGES} //= [];
+	my $empty_selection = delete($dh{'_EMPTY_SELECTION'});
+	if (!$empty_selection && ! @{$dh{DOPACKAGES}}) {
 		push @{$dh{DOPACKAGES}}, getpackages('both');
 	}
 
@@ -355,24 +384,24 @@ sub init {
 	$dh{U_PARAMS} //= [];
 
 	if ($params{'inhibit_log'}) {
-		$write_log = 0;
+		$WRITE_LOG = 0;
 	} else {
 		# Only initialize if unset (i.e. avoid overriding an early call
 		# to inhibit_log()
-		$write_log //= 1;
+		$WRITE_LOG //= 1;
 	}
 }
 
 # Ensure the log is written if requested but only if the command was
 # successful.
 sub END {
-	return if $? != 0 or not $write_log;
+	return if $? != 0 or not $WRITE_LOG;
 	# If there is no 'debian/control', then we are not being run from
 	# a package directory and then the write_log will not do what we
 	# expect.
 	return if not -f 'debian/control';
 	if (compat(9, 1) || $ENV{DH_INTERNAL_OVERRIDE}) {
-		write_log(basename($0), @{$dh{DOPACKAGES}});
+		write_log($TOOL_NAME, @{$dh{DOPACKAGES}});
 	}
 }
 
@@ -426,7 +455,7 @@ sub commit_override_log {
 }
 
 sub inhibit_log {
-	$write_log=0;
+	$WRITE_LOG = 0;
 }
 
 # Pass it an array containing the arguments of a shell command like would
@@ -444,8 +473,20 @@ sub escape_shell {
 			# This does make -V"foo bar" turn into "-Vfoo bar",
 			# but that will be parsed identically by the shell
 			# anyway..
-			$word=~s/([\n`\$"\\])/\\$1/g;
-			push @ret, "\"$word\"";
+			#
+			# One special-case is `WORD=foo bar` (or `--opt=foo bar`),
+			# which we will prettify a it.
+
+			if ($word =~ m{^(-*[\w_\-]+)=(.+)$}) {
+				my ($opt, $value) = ($1, $2);
+				$value =~ s/([\n`\$"\\])/\\$1/g;
+				# Prefer `--opt="foo bar"` over `"--opt=foo bar"`
+				push(@ret, "${opt}=\"${value}\"");
+			} else {
+				$word =~ s/([\n`\$"\\])/\\$1/g;
+				push(@ret, "\"$word\"");
+			}
+
 		}
 		else {
 			# This list is from _Unix in a Nutshell_. (except '#')
@@ -454,6 +495,80 @@ sub escape_shell {
 		}
 	}
 	return join(' ', @ret);
+}
+
+sub which_command {
+	my ($cmd) = @_;
+	return $cmd if $cmd =~ m{^/};
+	foreach my $dir (split /:/, $ENV{PATH}) {
+		my $full_path = "$dir/$cmd";
+		return $full_path if -x $full_path;
+	}
+	return undef;
+}
+
+our %TOOL_NAMES = (
+	CC         => 'gcc',
+	CXX        => 'g++',
+	PKG_CONFIG => 'pkg-config',
+	QMAKE      => 'qmake',
+);
+
+# Look up a build tool. It can be specified as tool key in which case it is
+# looked up from the environment falling back to a standard mapping. It can
+# also be specified via the command key as a command name. If both are
+# specified, the tool name (being looked up in the environment and its
+# fallback) takes precedence over the command name.
+#
+# If native is passed as true, _FOR_BUILD is appended to the environment
+# variable and the build architecture tuple is prepended instead of the host
+# one.
+#
+# If resolve is passed as true, the command is always returned as an absolute
+# path.
+#
+# If required is passed as true, the function errors out when no command can
+# be found. Otherwise, it may return undef.
+sub get_build_tool {
+	my (%args) = @_;
+	my $tool = $args{tool};
+	my $cmd = undef;  # unprefixed command name
+	my $resolved;  # absolute path of optionally prefixed $cmd
+	if ($tool) {
+		my $toolvar = $args{native} ? "${tool}_FOR_BUILD" : $tool;
+		$cmd = $ENV{$toolvar};
+		if ($cmd) {
+			verbose_print("Detected build tool $cmd from environment $toolvar.");
+			return $cmd unless $args{resolve} or $args{required};
+			$resolved = which_command($cmd);
+			return $args{resolve} ? $resolved : $cmd if $resolved;
+			unless ($args{required}) {
+				warning("Environment variable $toolvar points to non-existent tool $cmd. Ignoring.");
+				return undef;
+			}
+			error("Command $cmd not found as resolved from environment variable $toolvar");
+		}
+		$cmd = $TOOL_NAMES{$tool};
+	}
+	$cmd //= $args{command};
+	unless ($cmd) {
+		return undef unless $args{required};
+		error("No command known for tool $tool") if $tool;
+		error("No command specified.");
+	}
+	return undef unless $cmd;
+	my $arch = $args{native} ? "BUILD" : "HOST";
+	my $tuple = dpkg_architecture_value("DEB_${arch}_GNU_TYPE");
+	$resolved = which_command("$tuple-$cmd");
+	return $args{resolve} ? $resolved : "$tuple-$cmd" if $resolved;
+	if (is_cross_compiling() and not $args{native}) {
+		return undef unless $args{required};
+		error("Command $tuple-$cmd not found.");
+	}
+	$resolved = which_command($cmd);
+	return $args{resolve} ? $resolved : $cmd if $resolved;
+	return undef unless $args{required};
+	error("Commands $tuple-$cmd and $cmd not found");
 }
 
 # Run a command, and display the command to stdout if verbose mode is on.
@@ -484,6 +599,35 @@ sub print_and_doit_noerror {
 	goto \&_doit;
 }
 
+sub _post_fork_setup_and_exec {
+	my ($close_stdin, $options, @cmd) = @_;
+	if (defined($options)) {
+		if (defined(my $dir = $options->{chdir})) {
+			if ($dir ne '.') {
+				chdir($dir) or error("chdir(\"${dir}\") failed: $!");
+			}
+		}
+		if ($close_stdin) {
+			open(STDIN, '<', '/dev/null') or error("redirect STDIN failed: $!");
+		}
+		if (defined(my $output = $options->{stdout})) {
+			open(STDOUT, '>', $output) or error("redirect STDOUT failed: $!");
+		}
+		if (defined(my $update_env = $options->{update_env})) {
+			while (my ($k, $v) = each(%{$update_env})) {
+				if (defined($v)) {
+					$ENV{$k} = $v;
+				} else {
+					delete($ENV{$k});
+				}
+			}
+		}
+	}
+	# Force execvp call to avoid shell.  Apparently, even exec can
+	# involve a shell if you don't do this.
+	exec { $cmd[0] } @cmd or error('exec (for cmd: ' . escape_shell(@cmd) . ") failed: $!");
+}
+
 sub _doit {
 	my (@cmd) = @_;
 	my $options = ref($cmd[0]) ? shift(@cmd) : undef;
@@ -497,29 +641,7 @@ sub _doit {
 	return 1 if $dh{NO_ACT};
 	my $pid = fork() // error("fork(): $!");
 	if (not $pid) {
-		if (defined($options)) {
-			if (defined(my $dir = $options->{chdir})) {
-				if ($dir ne '.') {
-					chdir($dir) or error("chdir(\"${dir}\") failed: $!");
-				}
-			}
-			open(STDIN, '<', '/dev/null') or error("redirect STDIN failed: $!");
-			if (defined(my $output = $options->{stdout})) {
-				open(STDOUT, '>', $output) or error("redirect STDOUT failed: $!");
-			}
-			if (defined(my $update_env = $options->{update_env})) {
-				while (my ($k, $v) = each(%{$update_env})) {
-					if (defined($v)) {
-						$ENV{$k} = $v;
-					} else {
-						delete($ENV{$k});
-					}
-				}
-			}
-		}
-		# Force execvp call to avoid shell.  Apparently, even exec can
-		# involve a shell if you don't do this.
-		exec { $cmd[0] } @cmd;
+		_post_fork_setup_and_exec(1, $options, @cmd) // error("Assertion error: sub should not return!");
 	}
 	return waitpid($pid, 0) == $pid && $? == 0;
 }
@@ -558,8 +680,12 @@ sub _format_cmdline {
 
 sub qx_cmd {
 	my (@cmd) = @_;
+	my $options = ref($cmd[0]) ? shift(@cmd) : undef;
 	my ($output, @output);
-	open(my $fd, '-|', @cmd) or error('fork+exec (' . escape_shell(@cmd) . "): $!");
+	my $pid = open(my $fd, '-|') // error('fork (for cmd: ' . escape_shell(@cmd) . ") failed: $!");
+	if ($pid == 0) {
+		_post_fork_setup_and_exec(0, $options, @cmd) // error("Assertion error: sub should not return!");
+	}
 	if (wantarray) {
 		@output = <$fd>;
 	} else {
@@ -653,28 +779,42 @@ sub error_exitcode {
 	}
 }
 
-sub install_dir {
-	my @to_create = grep { not -d $_ } @_;
-	return if not @to_create;
+
+sub _mkdirs {
+	my ($log, @dirs) = @_;
+	return if not @dirs;
+	if ($log && $dh{VERBOSE}) {
+		verbose_print(sprintf('install -m0755 -d %s', escape_shell(@dirs)));
+	}
+	return 1 if $dh{NO_ACT};
 	state $_loaded;
 	if (not $_loaded) {
 		$_loaded++;
 		require File::Path;
 	}
-	verbose_print(sprintf('install -d %s', escape_shell(@to_create)))
-		if $dh{VERBOSE};
-	return 1 if $dh{NO_ACT};
+	my %opts = (
+		# install -d uses 0755 (no umask), make_path uses 0777 (& umask) by default.
+		# Since we claim to run install -d, then ensure the mode is correct.
+		'chmod' => 0755,
+	);
 	eval {
-		File::Path::make_path(@to_create, {
-			# install -d uses 0755 (no umask), make_path uses 0777 (& umask) by default.
-			# Since we claim to run install -d, then ensure the mode is correct.
-			'chmod' => 0755,
-		});
+		File::Path::make_path(@dirs, \%opts);
 	};
 	if (my $err = "$@") {
 		$err =~ s/\s+at\s+\S+\s+line\s+\d+\.?\n//;
 		error($err);
 	}
+	return;
+}
+
+sub mkdirs {
+	my @to_create = grep { not -d $_ } @_;
+	return _mkdirs(0, @to_create);
+}
+
+sub install_dir {
+	my @dirs = @_;
+	return _mkdirs(1, @dirs);
 }
 
 sub rename_path {
@@ -702,23 +842,14 @@ sub rename_path {
 
 sub reset_perm_and_owner {
 	my ($mode, @paths) = @_;
-	my $_mode;
 	my $use_root = should_use_root();
-	# Dark goat blood to tell 0755 from "0755"
-	if (length( do { no warnings "numeric"; $mode & "" } ) ) {
-		# 0755, leave it alone.
-		$_mode = $mode;
-	} else {
-		# "0755" -> convert to 0755
-		$_mode = oct($mode);
-	}
 	if ($dh{VERBOSE}) {
-		verbose_print(sprintf('chmod %#o -- %s', $_mode, escape_shell(@paths)));
+		verbose_print(sprintf('chmod %#o -- %s', $mode, escape_shell(@paths)));
 		verbose_print(sprintf('chown 0:0 -- %s', escape_shell(@paths))) if $use_root;
 	}
 	return if $dh{NO_ACT};
 	for my $path (@paths) {
-		chmod($_mode, $path) or error(sprintf('chmod(%#o, %s): %s', $mode, $path, $!));
+		chmod($mode, $path) or error(sprintf('chmod(%#o, %s): %s', $mode, $path, $!));
 		if ($use_root) {
 			chown(0, 0, $path) or error("chown(0, 0, $path): $!");
 		}
@@ -819,12 +950,12 @@ sub _color {
 		# Support NO_COLOR (https://no-color.org/)
 		$mode //= exists($ENV{'NO_COLOR'}) ? 'never' : 'auto';
 
+		# Initialize with no color, so we are guaranteed to only do this once.
+		$_use_color = 0;
 		if ($mode eq 'auto') {
 			$_use_color = 1 if -t *STDOUT or -t *STDERR;
 		} elsif ($mode eq 'always') {
 			$_use_color = 1;
-		} else {
-			$_use_color = 0;
 		}
 
 		eval {
@@ -842,12 +973,17 @@ sub _color {
 	return $msg;
 }
 
+sub _tool_name_for_msg {
+	return $TOOL_NAME if $ME eq $TOOL_NAME;
+	return "${ME} (for ${TOOL_NAME})"
+}
+
 # Output an error message and die (can be caught).
 sub error {
 	my ($message) = @_;
 	# ensure the error code is well defined.
 	$! = 255;
-	die(_color(basename($0), 'bold') . ': ' . _color('error', 'bold red') . ": $message\n");
+	die(_color(_tool_name_for_msg(), 'bold') . ': ' . _color('error', 'bold red') . ": $message\n");
 }
 
 # Output a warning.
@@ -855,7 +991,7 @@ sub warning {
 	my ($message) = @_;
 	$message //= '';
 
-	print STDERR _color(basename($0), 'bold') . ': ' . _color('warning', 'bold yellow') . ": $message\n";
+	print STDERR _color(_tool_name_for_msg(), 'bold') . ': ' . _color('warning', 'bold yellow') . ": $message\n";
 }
 
 # Returns the basename of the argument passed to it.
@@ -878,63 +1014,105 @@ sub dirname {
 
 # Pass in a number, will return true iff the current compatibility level
 # is less than or equal to that number.
-my $compat_from_bd;
+my ($compat_from_bd, $compat_from_dctrl);
 {
 	my $check_pending_removals = get_buildoption('dherroron', '') eq 'obsolete-compat-levels' ? 1 : 0;
 	my $warned_compat = $ENV{DH_INTERNAL_TESTSUITE_SILENT_WARNINGS} ? 1 : 0;
+	my $declared_compat;
+	my $declared_compat_source;
 	my $c;
 
 	# Used mainly for testing
 	sub resetcompat {
 		undef $c;
 		undef $compat_from_bd;
+		undef $compat_from_dctrl;
+		undef $declared_compat;
+		undef $declared_compat_source;
+	}
+
+	sub _load_compat_info {
+		my ($nowarn) = @_;
+
+		getpackages() if not defined($compat_from_bd);
+
+		$c=1;
+		if (-e 'debian/compat') {
+			open(my $compat_in, '<', "debian/compat") || error "debian/compat: $!";
+			my $l=<$compat_in>;
+			close($compat_in);
+			if (! defined $l || ! length $l) {
+				error("debian/compat must contain a positive number (found an empty first line)");
+			}
+			else {
+				chomp $l;
+				my $new_compat = $l;
+				$new_compat =~ s/^\s*+//;
+				$new_compat =~ s/\s*+$//;
+				if ($new_compat !~ m/^\d+$/) {
+					error("debian/compat must contain a positive number (found: \"${new_compat}\")");
+				}
+				if ($compat_from_bd != -1 or $compat_from_dctrl != -1) {
+					warning("Please specify the debhelper compat level exactly once.");
+					warning(" * debian/compat requests compat ${new_compat}.");
+					warning(" * debian/control requests compat ${compat_from_bd} via \"debhelper-compat (= ${compat_from_bd})\"")
+						if $compat_from_bd > -1;
+					warning(" * debian/control requests compat ${compat_from_dctrl} via \"X-DH-Compat: ${compat_from_dctrl}\"")
+						if $compat_from_dctrl > -1;
+					warning();
+					warning("Hint: If you just added a build-dependency on debhelper-compat, then please remember to remove debian/compat")
+						if $compat_from_bd > -1;
+					warning("Hint: If you just added a X-DH-Compat field, then please remember to remove debian/compat")
+						if $compat_from_dctrl > -1;
+					warning();
+					error("debhelper compat level specified both in debian/compat and in debian/control");
+				}
+				$c = $new_compat;
+			}
+			if ($c >= 15 or ($c == 14 and (HIGHEST_STABLE_COMPAT_LEVEL//0) > 13)) {
+				error("Sorry, debian/compat is no longer a supported source for the debhelper compat level."
+				 . " Please add a Build-Depends on `debhelper-compat (= C)` or add `X-DH-Compat: C` to the source stanza"
+				 . " of d/control and remove debian/compat.");
+			}
+			if ($c >= 13 and not $nowarn) {
+				warning("Use of debian/compat is deprecated and will be removed in debhelper (>= 14~).")
+			}
+			$declared_compat_source = 'debian/compat';
+		} elsif ($compat_from_bd != -1) {
+			$c = $compat_from_bd;
+			$declared_compat_source = "Build-Depends: debhelper-compat (= $c)";
+		} elsif ($compat_from_dctrl != -1) {
+			$c = $compat_from_dctrl;
+			$declared_compat_source = "X-DH-Compat: $c";
+		} elsif (not $nowarn) {
+			# d/compat deliberately omitted since we do not want to recommend users to it.
+			error("Please specify the compatibility level in debian/control. Such as, via Build-Depends: debhelper-compat (= X)");
+		}
+
+		$declared_compat = int($c);
+
+		if (defined $ENV{DH_COMPAT}) {
+			my $override = $ENV{DH_COMPAT};
+			error("The environment variable DH_COMPAT must be a positive integer")
+				if $override ne q{} and $override !~ m/^\d+$/;
+			$c=int($ENV{DH_COMPAT}) if $override ne q{};
+		}
+	}
+
+	sub get_compat_info {
+		if (not $c) {
+			_load_compat_info(1);
+		}
+		return ($c, $declared_compat, $declared_compat_source);
 	}
 
 	sub compat {
-		my $num=shift;
-		my $nowarn=shift;
+		my ($num, $nowarn) = @_;
 
-		getpackages() if not defined($compat_from_bd);
-	
-		if (! defined $c) {
-			$c=1;
-			if (-e 'debian/compat') {
-				open(my $compat_in, '<', "debian/compat") || error "debian/compat: $!";
-				my $l=<$compat_in>;
-				close($compat_in);
-				if (! defined $l || ! length $l) {
-					error("debian/compat must contain a positive number (found an empty first line)");
-
-				}
-				else {
-					chomp $l;
-					my $new_compat = $l;
-					$new_compat =~ s/^\s*+//;
-					$new_compat =~ s/\s*+$//;
-					if ($new_compat !~ m/^\d+$/) {
-						error("debian/compat must contain a positive number (found: \"${new_compat}\")");
-					}
-					if (defined($compat_from_bd) and $compat_from_bd != -1) {
-						warning("Please specify the debhelper compat level exactly once.");
-						warning(" * debian/compat requests compat ${new_compat}.");
-						warning(" * debian/control requests compat ${compat_from_bd} via \"debhelper-compat (= ${compat_from_bd})\"");
-						warning();
-						warning("Hint: If you just added a build-dependency on debhelper-compat, then please remember to remove debian/compat");
-						warning();
-						error("debhelper compat level specified both in debian/compat and via build-dependency on debhelper-compat");
-					}
-					$c = $new_compat;
-				}
-			} elsif ($compat_from_bd != -1) {
-				$c = $compat_from_bd;
-			} elsif (not $nowarn) {
-				error("Please specify the compatibility level in debian/compat");
-			}
-
-			if (defined $ENV{DH_COMPAT}) {
-				$c=$ENV{DH_COMPAT};
-			}
+		if (not $c) {
+			_load_compat_info($nowarn);
 		}
+
 		if (not $nowarn) {
 			if ($c < MIN_COMPAT_LEVEL) {
 				error("Compatibility levels before ${\MIN_COMPAT_LEVEL} are no longer supported (level $c requested)");
@@ -987,19 +1165,60 @@ sub default_sourcedir {
 #   * debian/package.filename.hostarch
 #   * debian/package.filename.hostos
 #   * debian/package.filename
-#   * debian/filename (if the package is the main package)
+#   * debian/filename (if the package is the main package and compat < 15)
 # If --name was specified then the files
 # must have the name after the package name:
 #   * debian/package.name.filename.hostarch
 #   * debian/package.name.filename.hostos
 #   * debian/package.name.filename
-#   * debian/name.filename (if the package is the main package)
+#   * debian/name.filename (if the package is the main package and compat < 15)
 
 {
 	my %_check_expensive;
 
 	sub pkgfile {
-		my ($package, $filename) = @_;
+		# NB: $nameless_variant_handling is an implementation-detail; third-party packages
+		# should not rely on it.
+		my ($opts, $package, $filename);
+		my ($nameless_variant_handling, $named, $support_architecture_restriction, $is_bulk_check);
+
+		# !!NOT A PART OF THE PUBLIC API!!
+		# Bulk test used by dh to speed up the can_skip check.   It
+		# is NOT useful for finding the most precise pkgfile.
+
+		if (ref($_[0]) eq 'HASH') {
+			($opts, $package, $filename) = @_;
+			$is_bulk_check = ref($package) eq 'ARRAY';
+			if ($is_bulk_check) {
+				# If `dh` does not have declarative hints to go by, then it must assume all
+				# variants are possible
+				$named = 1;
+				$support_architecture_restriction = 1;
+			}
+
+			$nameless_variant_handling = $opts->{'internal-nameless-variant-handling'}
+				if exists($opts->{'internal-nameless-variant-handling'});
+			$named = $opts->{'named'} if exists($opts->{'named'});
+			$support_architecture_restriction = $opts->{'support-architecture-restriction'}
+				if exists($opts->{'support-architecture-restriction'});
+		} else {
+			($package, $filename) = @_;
+
+			$is_bulk_check = ref($package) eq 'ARRAY';
+			if ($is_bulk_check) {
+				# If `dh` does not have declarative hints to go by, then it must assume all
+				# variants are possible
+				$named = 1;
+				$support_architecture_restriction = 1;
+			}
+		}
+
+		if (compat(13)) {
+			# Before compat 14, these were unconditionally on.
+			$named = 1;
+			$support_architecture_restriction = 1;
+		}
+
 		my (@try, $check_expensive);
 
 		if (not exists($_check_expensive{$filename})) {
@@ -1024,11 +1243,11 @@ sub default_sourcedir {
 		# globally or not.  But if someone is being "clever" then the
 		# cache is reusable and for the general/normal case, it has no
 		# adverse effects.
-		if (defined $dh{NAME}) {
+		if (defined $dh{NAME} and $named) {
 			$filename="$dh{NAME}.$filename";
 		}
 
-		if (ref($package) eq 'ARRAY') {
+		if ($is_bulk_check) {
 			# !!NOT A PART OF THE PUBLIC API!!
 			# Bulk test used by dh to speed up the can_skip check.   It
 			# is NOT useful for finding the most precise pkgfile.
@@ -1046,7 +1265,7 @@ sub default_sourcedir {
 		} else {
 			# Avoid checking for hostarch+hostos unless we have reason
 			# to believe that they exist.
-			if ($check_expensive) {
+			if ($check_expensive and $support_architecture_restriction) {
 				my $cross_type = uc(package_cross_type($package));
 				push(@try,
 					 "debian/${package}.${filename}.".dpkg_architecture_value("DEB_${cross_type}_ARCH"),
@@ -1054,8 +1273,23 @@ sub default_sourcedir {
 					);
 			}
 			push(@try, "debian/$package.$filename");
-			if ($package eq $dh{MAINPACKAGE}) {
-				push @try, "debian/$filename";
+			my $nameless_variant = "debian/$filename";
+			if (defined $dh{NAME} and not compat(13) and -f $nameless_variant) {
+				warning('The use of prefix-less debhelper config files with --name is deprecated.');
+				warning("Please rename \"${nameless_variant}\" to \"debian/$dh{MAINPACKAGE}.${filename}\"");
+				error("Named prefix-less debhelper config files is not supported in compat 15 and later")
+					if not compat(14);
+				warning('Named prefix-less debhelper config files will trigger an error in compat 15 or later');
+			}
+			if ($nameless_variant_handling or (not defined($nameless_variant_handling) and $package eq $dh{MAINPACKAGE})) {
+				push(@try, $nameless_variant);
+				if (getpackages() > 1 and not $nameless_variant_handling and not compat(13) and -f $nameless_variant) {
+					warning('The use of prefix-less debhelper config files is deprecated.');
+					warning("Please rename \"${nameless_variant}\" to \"debian/$dh{MAINPACKAGE}.${filename}\"");
+					error("Prefix-less debhelper config files is not supported in compat 15 and later")
+						if not compat(14);
+					warning('Prefix-less debhelper config files will trigger an error in compat 15 or later');
+				}
 			}
 		}
 		foreach my $file (@try) {
@@ -1105,7 +1339,17 @@ sub isnative {
 	}
 
 	# Make sure we look at the correct changelog.
-	my $isnative_changelog = pkgfile($package,"changelog");
+	local $dh{NAME};
+	delete($dh{NAME});
+	my $isnative_changelog = pkgfile(
+		{
+			'internal-nameless-variant-handling' => 0,
+			'named'                              => 0,
+			'support-architecture-restriction'   => 0,
+		},
+		$package,
+		'changelog',
+	);
 	if (! $isnative_changelog) {
 		$isnative_changelog = "debian/changelog";
 		$cache_key = '_source';
@@ -1121,6 +1365,8 @@ sub isnative {
 	}
 
 	my $res = Dpkg::Changelog::Parse::changelog_parse(
+		filename => $isnative_changelog,
+		# XXX: Backwards compatibility, remove after dpkg 1.24.0.
 		file => $isnative_changelog,
 		compression => 0,
 	);
@@ -1206,14 +1452,13 @@ sub autoscript {
 		}
 	}
 
-	if (-e $outfile && ($script eq 'postrm' || $script eq 'prerm')
-	   && !compat(5)) {
+	if (-e $outfile && ($script eq 'postrm' || $script eq 'prerm')) {
 		# Add fragments to top so they run in reverse order when removing.
 		if (not defined($sed) or ref($sed)) {
 			verbose_print("[META] Prepend autosnippet \"$filename\" to $script [${outfile}.new]");
 			if (not $dh{NO_ACT}) {
 				open(my $out_fd, '>', "${outfile}.new") or error("open(${outfile}.new): $!");
-				print {$out_fd} '# Automatically added by ' . basename($0) . "/${tool_version}\n";
+				print {$out_fd} '# Automatically added by ' . $TOOL_NAME . "/${tool_version}\n";
 				autoscript_sed($sed, $infile, undef, $out_fd);
 				print {$out_fd} "# End automatically added section\n";
 				open(my $in_fd, '<', $outfile) or error("open($outfile): $!");
@@ -1224,7 +1469,7 @@ sub autoscript {
 				close($out_fd) or error("close(${outfile}.new): $!");
 			}
 		} else {
-			complex_doit("echo \"# Automatically added by ".basename($0)."/${tool_version}\"> $outfile.new");
+			complex_doit("echo \"# Automatically added by ".$TOOL_NAME."/${tool_version}\"> $outfile.new");
 			autoscript_sed($sed, $infile, "$outfile.new");
 			complex_doit("echo '# End automatically added section' >> $outfile.new");
 			complex_doit("cat $outfile >> $outfile.new");
@@ -1234,13 +1479,13 @@ sub autoscript {
 		verbose_print("[META] Append autosnippet \"$filename\" to $script [${outfile}]");
 		if (not $dh{NO_ACT}) {
 			open(my $out_fd, '>>', $outfile) or error("open(${outfile}): $!");
-			print {$out_fd} '# Automatically added by ' . basename($0) . "/${tool_version}\n";
+			print {$out_fd} '# Automatically added by ' . $TOOL_NAME . "/${tool_version}\n";
 			autoscript_sed($sed, $infile, undef, $out_fd);
 			print {$out_fd} "# End automatically added section\n";
 			close($out_fd) or error("close(${outfile}): $!");
 		}
 	} else {
-		complex_doit("echo \"# Automatically added by ".basename($0)."/${tool_version}\">> $outfile");
+		complex_doit("echo \"# Automatically added by ".$TOOL_NAME."/${tool_version}\">> $outfile");
 		autoscript_sed($sed, $infile, $outfile);
 		complex_doit("echo '# End automatically added section' >> $outfile");
 	}
@@ -1309,7 +1554,7 @@ sub autoscript_sed {
                               }x;
 			print {$ofd} $line;
 		}
-		print {$ofd} '# Triggers added by ' . basename($0) . "/${tool_version}\n";
+		print {$ofd} '# Triggers added by ' . $TOOL_NAME . "/${tool_version}\n";
 		print {$ofd} "${trigger_type} ${trigger_target}\n";
 		close($ofd) or error("closing ${triggers_file}.new failed: $!");
 		close($ifd);
@@ -1326,72 +1571,126 @@ sub generated_file {
 	my $dir = "debian/.debhelper/generated/${package}";
 	my $path = "${dir}/${filename}";
 	$mkdirs //= 1;
-	install_dir($dir) if $mkdirs;
+	mkdirs($dir) if $mkdirs;
 	return $path;
+}
+
+sub _update_substvar {
+	my ($substvar_file, $update_logic, $insert_logic) = @_;
+	my @lines;
+	my $changed = 0;
+	if ( -f $substvar_file) {
+		open(my $in, '<', $substvar_file) // error("open($substvar_file): $!");
+		while (my $line = <$in>) {
+			chomp($line);
+			my $orig_value = $line;
+			my $updated_value = $update_logic->($line);
+			$changed ||= !defined($updated_value) || $orig_value ne $updated_value;
+			push(@lines, $updated_value) if defined($updated_value);
+		}
+		close($in);
+	}
+	my $len = scalar(@lines);
+	push(@lines, $insert_logic->()) if $insert_logic;
+	$changed ||= $len != scalar(@lines);
+	if ($changed && !$dh{NO_ACT}) {
+		open(my $out, '>', "${substvar_file}.new") // error("open(${substvar_file}.new, \"w\"): $!");
+		for my $line (@lines) {
+			print {$out} "$line\n";
+		}
+		close($out) // error("close(${substvar_file}.new): $!");
+		rename_path("${substvar_file}.new", $substvar_file);
+	}
+	return;
 }
 
 # Removes a whole substvar line.
 sub delsubstvar {
-	my $package=shift;
-	my $substvar=shift;
+	my ($package, $substvar) = @_;
+	my $ext = pkgext($package);
+	my $substvarfile = "debian/${ext}substvars";
 
-	my $ext=pkgext($package);
-	my $substvarfile="debian/${ext}substvars";
-
-	if (-e $substvarfile) {
-		complex_doit("grep -a -s -v '^${substvar}=' $substvarfile > $substvarfile.new || true");
-		rename_path("${substvarfile}.new", $substvarfile);
-	}
+	return _update_substvar($substvarfile, sub {
+		my ($line) = @_;
+		return $line if $line !~ m/^\Q${substvar}\E[?!]?=/;
+		return;
+	});
 }
 				
 # Adds a dependency on some package to the specified
 # substvar in a package's substvar's file.
 sub addsubstvar {
-	my $package=shift;
-	my $substvar=shift;
-	my $deppackage=shift;
-	my $verinfo=shift;
-	my $remove=shift;
+	my ($package, $substvar, $deppackage, $verinfo, $remove) = @_;
+	my ($present);
+	my $ext = pkgext($package);
+	my $substvarfile = "debian/${ext}substvars";
+	my $str = $deppackage;
+	$str .= " ($verinfo)" if defined $verinfo && length $verinfo;
 
-	my $ext=pkgext($package);
-	my $substvarfile="debian/${ext}substvars";
-	my $str=$deppackage;
-	$str.=" ($verinfo)" if defined $verinfo && length $verinfo;
-
-	# Figure out what the line will look like, based on what's there
-	# now, and what we're to add or remove.
-	my $line="";
-	if (-e $substvarfile) {
-		my %items;
-		open(my $in, '<', $substvarfile) || error "read $substvarfile: $!";
-		while (<$in>) {
-			chomp;
-			if (/^\Q$substvar\E=(.*)/) {
-				%items = map { $_ => 1} split(", ", $1);
-				
-				last;
-			}
-		}
-		close($in);
-		if (! $remove) {
-			$items{$str}=1;
-		}
-		else {
-			delete $items{$str};
-		}
-		$line=join(", ", sort keys %items);
-	}
-	elsif (! $remove) {
-		$line=$str;
+	if (not defined($deppackage) and not $remove) {
+		error("Bug in helper: Must provide a value for addsubstvar (or set the remove flag, but then use delsubstvar instead)")
 	}
 
-	if (length $line) {
-		complex_doit("(grep -a -s -v ${substvar} $substvarfile; echo ".escape_shell("${substvar}=$line").") > $substvarfile.new");
-		rename_path("$substvarfile.new", $substvarfile);
+	if (defined($str) and $str =~ m/[\n]/) {
+		$str =~ s/\n/\\n/g;
+		# Per #1026014
+		warning('Unescaped newlines in the value of a substvars can cause broken substvars files (see #1025714).');
+		warning("Hint: If you really need a newline character, provide it as \"\${Newline}\".");
+		error("Bug in helper: The substvar must not contain a raw newline character (${substvar}=${str})");
 	}
-	else {
-		delsubstvar($package,$substvar);
+
+	my $update_logic = sub {
+		my ($line) = @_;
+		return $line if $line !~ m/^\Q${substvar}\E([?!]?=)(.*)/;
+		my $assignment_type = $1;
+		my %items = map { $_ => 1 } split(", ", $2);
+		$present = 1;
+		if ($remove) {
+			# Unchanged; we can avoid rewriting the file.
+			return $line if not exists($items{$str});
+			delete($items{$str});
+			my $replacement = join(", ", sort(keys(%items)));
+			return "${substvar}${assignment_type}${replacement}" if $replacement ne '';
+			return;
+		}
+		# Unchanged; we can avoid rewriting the file.
+		return $line if %items and exists($items{$str});
+
+		$items{$str} = 1;
+		return "${substvar}${assignment_type}" . join(", ", sort(keys(%items)));
+	};
+	my $insert_logic = sub {
+		return ("${substvar}=${str}") if not $present and not $remove;
+		return;
+	};
+	return _update_substvar($substvarfile, $update_logic, $insert_logic);
+}
+
+sub ensure_substvars_are_present {
+	my ($file, @substvars) = @_;
+	my (%vars, $fd);
+	return 1 if $dh{NO_ACT};
+	if (open($fd, '+<', $file)) {
+		while (my $line = <$fd>) {
+			my $k;
+			($k, undef) = split(m/=/, $line, 2);
+			$vars{$k} = 1 if $k;
+		}
+		# Fall-through and append the missing vars if any.
+	} else {
+		error("open(${file}) failed: $!") if $! != ENOENT;
+		open($fd, '>', $file) or error("open(${file}) failed: $!");
 	}
+
+	for my $var (@substvars) {
+		if (not exists($vars{$var})) {
+			verbose_print("echo ${var}= >> ${file}");
+			print ${fd} "${var}=\n";
+			$vars{$var} = 1;
+		}
+	}
+	close($fd) or error("close(${file}) failed: $!");
+	return 1;
 }
 
 sub _glob_expand_error_default_msg {
@@ -1532,8 +1831,8 @@ sub filedoublearray {
 	my $expand_patterns = compat(12) ? 0 : 1;
 	my $source;
 	if ($x) {
-		require Cwd;
-		my $cmd=Cwd::abs_path($file);
+		require File::Spec;
+		my $cmd=File::Spec->rel2abs($file);
 		$ENV{"DH_CONFIG_ACT_ON_PACKAGES"} = join(",", @{$dh{"DOPACKAGES"}});
 		open(DH_FARRAY_IN, '-|', $cmd) || error("cannot run $file: $!");
 		delete $ENV{"DH_CONFIG_ACT_ON_PACKAGES"};
@@ -1694,14 +1993,12 @@ sub samearch {
 #
 # As a side effect, populates %package_arches and %package_types
 # with the types of all packages (not only those returned).
-my (%package_types, %package_arches, %package_multiarches, %packages_by_type,
-    %package_sections, $sourcepackage, %package_cross_type, %dh_bd_sequences);
+my (%packages_by_type, $sourcepackage, %dh_bd_sequences, %package_fields);
 
 # Resets the arrays; used mostly for testing
 sub resetpackages {
 	undef $sourcepackage;
-	%package_types = %package_arches = %package_multiarches =
-	    %packages_by_type = %package_sections = %package_cross_type = ();
+	%package_fields = %packages_by_type = ();
 	%dh_bd_sequences = ();
 }
 
@@ -1726,6 +2023,7 @@ sub getpackages {
 
 sub _strip_spaces {
 	my ($v) = @_;
+	return if not defined($v);
 	$v =~ s/^\s++//;
 	$v =~ s/\s++$//;
 	return $v;
@@ -1757,6 +2055,9 @@ sub _parse_debian_control {
 			# Continuation line
 			s/^\s[.]?//;
 			push(@{$bd_field_value}, $_) if $bd_field_value;
+			error('X-DH-Compat should not need to span multiple lines')
+				if ($field_name and $field_name eq 'x-dh-compat');
+
 			# Ensure it is not completely empty or the code below will assume the paragraph ended
 			$_ = '.' if not $_;
 		} elsif (not $_ and not %seen_fields) {
@@ -1791,11 +2092,15 @@ sub _parse_debian_control {
 			} elsif ($field_name =~ /^(?:build-depends(?:-arch|-indep)?)$/) {
 				$bd_field_value = [$value];
 				$bd_fields{$field_name} = $bd_field_value;
+			} elsif ($field_name eq 'x-dh-compat') {
+				error('The X-DH-Compat field must contain a single integer') if ($value !~ m/^\d+$/);
+				$compat_from_dctrl = int($value);
 			}
 		}
 		last if not $_ or eof;
 	}
 	error("could not find Source: line in control file.") if not defined($sourcepackage);
+	$compat_from_dctrl //= -1;
 	if (%bd_fields) {
 		my ($dh_compat_bd, $final_level);
 		my %field2addon_type = (
@@ -1869,6 +2174,12 @@ sub _parse_debian_control {
 	} else {
 		$compat_from_bd = -1;
 	}
+
+	error(
+		'The X-DH-Compat field cannot be used together with a Build-Dependency on debhelper-compat.'
+			. ' Please remove one of the two.'
+	) if ($compat_from_bd > -1 and $compat_from_dctrl > -1);
+
 
 	%seen_fields = ();
 	$field_name = undef;
@@ -1950,11 +2261,14 @@ sub _parse_debian_control {
 					error("Unknown value of X-DH-Build-For-Type \"$cross_type\" for package $package");
 				}
 
-				$package_types{$package} = _strip_spaces($field_values{'package-type'} // 'deb');
-				$package_arches{$package} = $arch;
-				$package_multiarches{$package} = _strip_spaces($field_values{'multi-arch'} // '');
-				$package_sections{$package} = _strip_spaces($field_values{'section'} // $source_section);;
-				$package_cross_type{$package} = $cross_type;
+				$field_values{'package-type'} = _strip_spaces($field_values{'package-type'} // 'deb');
+				$field_values{'architecture'} = $arch;
+				$field_values{'multi-arch'} = _strip_spaces($field_values{'multi-arch'} // '');
+				$field_values{'section'} = _strip_spaces($field_values{'section'} // $source_section);
+				$field_values{'x-dh-build-for-type'} = $cross_type;
+				$field_values{'x-time64-compat'} = _strip_spaces($field_values{'x-time64-compat'} // '');
+				my %fields = %field_values;
+				$package_fields{$package} = \%fields;
 				push(@{$packages_by_type{'all-listed-in-control-file'}}, $package);
 
 				if (defined($build_profiles)) {
@@ -2053,11 +2367,11 @@ sub package_arch {
 sub package_binary_arch {
 	my $package=shift;
 
-	if (! exists $package_arches{$package}) {
+	if (! exists($package_fields{$package})) {
 		warning "package $package is not in control info";
 		return hostarch();
 	}
-	return 'all' if $package_arches{$package} eq 'all';
+	return 'all' if $package_fields{$package}{'architecture'} eq 'all';
 	return dpkg_architecture_value('DEB_TARGET_ARCH') if package_cross_type($package) eq 'target';
 	return hostarch();
 }
@@ -2066,22 +2380,22 @@ sub package_binary_arch {
 sub package_declared_arch {
 	my $package=shift;
 
-	if (! exists $package_arches{$package}) {
+	if (! exists($package_fields{$package})) {
 		warning "package $package is not in control info";
 		return hostarch();
 	}
-	return $package_arches{$package};
+	return $package_fields{$package}{'architecture'};
 }
 
 # Returns whether the package specified Architecture: all
 sub package_is_arch_all {
 	my $package=shift;
 
-	if (! exists $package_arches{$package}) {
+	if (! exists($package_fields{$package})) {
 		warning "package $package is not in control info";
 		return hostarch();
 	}
-	return $package_arches{$package} eq 'all';
+	return $package_fields{$package}{'architecture'} eq 'all';
 }
 
 # Returns the multiarch value of a package.
@@ -2090,13 +2404,38 @@ sub package_multiarch {
 
 	# Test the architecture field instead, as it is common for a
 	# package to not have a multi-arch value.
-	if (! exists $package_arches{$package}) {
+	if (! exists($package_fields{$package})) {
 		warning "package $package is not in control info";
 		# The only sane default
 		return 'no';
 	}
-	return $package_multiarches{$package} // 'no';
+	return $package_fields{$package}{'multi-arch'} // 'no';
 }
+
+sub package_is_essential {
+	my ($package) = @_;
+
+	# Test the architecture field instead, as it is common for a
+	# package to not have a multi-arch value.
+	if (! exists($package_fields{$package})) {
+		warning "package $package is not in control info";
+		# The only sane default
+		return 0;
+	}
+	my $essential = $package_fields{$package}{'essential'} // 'no';
+	return $essential eq 'yes';
+}
+
+sub package_field {
+	my ($package, $field, $default_value) = @_;
+		if (! exists($package_fields{$package})) {
+		warning "package $package is not in control info";
+		return $default_value;
+	}
+	return $package_fields{$package}{$field} if exists($package_fields{$package}{$field});
+	return $default_value;
+}
+
 
 # Returns the (raw) section value of a package (possibly including component).
 sub package_section {
@@ -2104,11 +2443,11 @@ sub package_section {
 
 	# Test the architecture field instead, as it is common for a
 	# package to not have a multi-arch value.
-	if (! exists $package_sections{$package}) {
+	if (! exists($package_fields{$package})) {
 		warning "package $package is not in control info";
 		return 'unknown';
 	}
-	return $package_sections{$package} // 'unknown';
+	return $package_fields{$package}{'section'} // 'unknown';
 }
 
 sub package_cross_type {
@@ -2116,23 +2455,40 @@ sub package_cross_type {
 
 	# Test the architecture field instead, as it is common for a
 	# package to not have a multi-arch value.
-	if (! exists $package_cross_type{$package}) {
+	if (! exists($package_fields{$package})) {
 		warning "package $package is not in control info";
 		return 'host';
 	}
-	return $package_cross_type{$package} // 'host';
+	return $package_fields{$package}{'x-dh-build-for-type'} // 'host';
+}
+
+sub package_type {
+	my ($package) = @_;
+
+	if (! exists($package_fields{$package})) {
+		warning "package $package is not in control info";
+		return DEFAULT_PACKAGE_TYPE;
+	}
+	return $package_fields{$package}{'package-type'};
+}
+
+sub t64_compat_name {
+	my ($package) = @_;
+
+	if (! exists($package_fields{$package})) {
+		warning "package $package is not in control info";
+		return '';
+	}
+	return $package_fields{$package}{'x-time64-compat'};
 }
 
 # Return true if a given package is really a udeb.
 sub is_udeb {
 	my $package=shift;
 	
-	if (! exists $package_types{$package}) {
-		warning "package $package is not in control info";
-		return 0;
-	}
-	return $package_types{$package} eq 'udeb';
+	return package_type($package) eq 'udeb';
 }
+
 
 sub process_pkg {
 	my ($package) = @_;
@@ -2183,6 +2539,24 @@ sub _substitution_generator {
 	};
 }
 
+sub debhelper_script_per_package_subst {
+	my ($package, $provided_subst) = @_;
+	my %vars = %{$provided_subst};
+	$vars{'PACKAGE'} = $package if not exists($vars{'PACKAGE'});
+	for my $var (keys(%{$provided_subst})) {
+		if ($var !~ $Debian::Debhelper::Dh_Lib::MAINTSCRIPT_TOKEN_REGEX) {
+			warning("User defined token ${var} does not match ${Debian::Debhelper::Dh_Lib::MAINTSCRIPT_TOKEN_REGEX}");
+			error("Invalid provided token ${var}: It cannot be substituted as it does not follow the token name rules");
+		}
+		if ($var =~ m/^pkg[.]\Q${package}\E[.](.+)$/) {
+			my $new_key = $1;
+			$vars{$new_key} = $provided_subst->{$var};
+		}
+	}
+	return \%vars;
+}
+
+
 # Handles #DEBHELPER# substitution in a script; also can generate a new
 # script from scratch if none exists but there is a .debhelper file for it.
 sub debhelper_script_subst {
@@ -2190,7 +2564,14 @@ sub debhelper_script_subst {
 
 	my $tmp=tmpdir($package);
 	my $ext=pkgext($package);
-	my $file=pkgfile($package,$script);
+	my $file = pkgfile(
+		{
+			'named'                              => 0,
+			'support-architecture-restriction'   => 0,
+		},
+		$package,
+		$script,
+	);
 	my %variables = defined($extra_vars) ? %{$extra_vars} : ();
 	my $service_script = generated_file($package, "${script}.service", 0);
 	my @generated_scripts = ("debian/$ext$script.debhelper", $service_script);
@@ -2222,7 +2603,7 @@ sub debhelper_script_subst {
 			close($in_fd);
 			close($out_fd) or error("close($tmp/DEBIAN/$script) failed: $!");
 		}
-		reset_perm_and_owner('0755', "$tmp/DEBIAN/$script");
+		reset_perm_and_owner(0755, "$tmp/DEBIAN/$script");
 	}
 	elsif (@generated_scripts) {
 		if ($dh{VERBOSE}) {
@@ -2243,7 +2624,7 @@ sub debhelper_script_subst {
 			}
 			close($out_fd) or error("close($tmp/DEBIAN/$script) failed: $!");
 		}
-		reset_perm_and_owner('0755', "$tmp/DEBIAN/$script");
+		reset_perm_and_owner(0755, "$tmp/DEBIAN/$script");
 	}
 }
 
@@ -2422,25 +2803,58 @@ sub cross_command {
 # variable and returns the computed value.
 sub get_source_date_epoch {
 	return $ENV{SOURCE_DATE_EPOCH} if exists($ENV{SOURCE_DATE_EPOCH});
-	eval { require Dpkg::Changelog::Debian };
-	if ($@) {
-		warning "unable to set SOURCE_DATE_EPOCH: $@";
+	_parse_non_binnmu_date_epoch();
+	return $ENV{SOURCE_DATE_EPOCH};
+}
+
+{
+	my $_non_binnmu_date_epoch;
+
+	# Needed for dh_strip_nondeterminism - not exported by default because it is not likely
+	# to be useful beyond that one helper.
+	sub get_non_binnmu_date_epoch {
+		return $_non_binnmu_date_epoch if defined($_non_binnmu_date_epoch);
+		_parse_non_binnmu_date_epoch();
+		return $_non_binnmu_date_epoch;
+	}
+
+	sub _parse_non_binnmu_date_epoch {
+		eval { require Dpkg::Changelog::Debian };
+		if ($@) {
+			warning "unable to set SOURCE_DATE_EPOCH: $@";
+			return;
+		}
+		eval { require Time::Piece };
+		if ($@) {
+			warning "unable to set SOURCE_DATE_EPOCH: $@";
+			return;
+		}
+
+		my $changelog = Dpkg::Changelog::Debian->new(range => {"count" => 2});
+		$changelog->load("debian/changelog");
+
+		my $first_entry = $changelog->[0];
+		my $non_binnmu_entry = $first_entry;
+		my $optional_fields = $first_entry->get_optional_fields();
+		my $first_tt = $first_entry->get_timestamp();
+		$first_tt =~ s/\s*\([^\)]+\)\s*$//; # Remove the optional timezone codename
+		my $first_timestamp = Time::Piece->strptime($first_tt, "%a, %d %b %Y %T %z")->epoch;
+		my $non_binnmu_timestamp = $first_timestamp;
+		if (exists($optional_fields->{'Binary-Only'}) and lc($optional_fields->{'Binary-Only'}) eq 'yes') {
+			$non_binnmu_entry = $changelog->[1];
+			my $non_binnmu_options = $non_binnmu_entry->get_optional_fields();
+			if (exists($non_binnmu_options->{'Binary-Only'}) and lc($non_binnmu_options->{'Binary-Only'}) eq 'yes') {
+				error("internal error: Could not locate the first non-binnmu entry in the change (assumed it would be the second entry)");
+			}
+			my $non_binnmu_tt = $non_binnmu_entry->get_timestamp();
+			$non_binnmu_tt =~ s/\s*\([^\)]+\)\s*$//; # Remove the optional timezone codename
+			$non_binnmu_timestamp = Time::Piece->strptime($non_binnmu_tt, "%a, %d %b %Y %T %z")->epoch();
+		}
+
+		$ENV{SOURCE_DATE_EPOCH} = $first_timestamp if not exists($ENV{SOURCE_DATE_EPOCH});
+		$_non_binnmu_date_epoch = $non_binnmu_timestamp;
 		return;
 	}
-	eval { require Time::Piece };
-	if ($@) {
-		warning "unable to set SOURCE_DATE_EPOCH: $@";
-		return;
-	}
-
-	my $changelog = Dpkg::Changelog::Debian->new(range => {"count" => 1});
-	$changelog->load("debian/changelog");
-
-	my $tt = @{$changelog}[0]->get_timestamp();
-	$tt =~ s/\s*\([^\)]+\)\s*$//; # Remove the optional timezone codename
-	my $timestamp = Time::Piece->strptime($tt, "%a, %d %b %Y %T %z");
-
-	return $ENV{SOURCE_DATE_EPOCH} = $timestamp->epoch();
 }
 
 # Setup the build ENV by setting dpkg-buildflags (via set_buildflags()) plus
@@ -2467,7 +2881,7 @@ sub setup_home_and_xdg_dirs {
 		XDG_DATA_DIRS
 		XDG_RUNTIME_DIR
 	);
-	install_dir(@paths);
+	mkdirs(@paths);
 	for my $envname (@clear_env) {
 		delete($ENV{$envname});
 	}
@@ -2534,7 +2948,7 @@ sub get_buildoption {
 		} elsif ($opt =~ m/^dherroron=(\S*)$/ && $wanted eq 'dherroron') {
 			my $value = $1;
 			if ($value ne 'obsolete-compat-levels') {
-				warning("Unknown value \"${value}\" as parameter for \"dherrron\" seen in DEB_BUILD_OPTIONS");
+				warning("Unknown value \"${value}\" as parameter for \"dherroron\" seen in DEB_BUILD_OPTIONS");
 			}
 			return $value;
 		} elsif ($opt eq $wanted) {
@@ -2563,7 +2977,7 @@ sub _executable_dh_config_file_failed {
 	# The interpreter did not like the file for some reason.
 	# Lets check if the maintainer intended it to be
 	# executable.
-	if (not is_so_or_exec_elf_file($source) and not _has_shbang_line($source)) {
+	if (not is_so_or_exec_elf_file($source) and not _has_shebang_line($source)) {
 		warning("${source} is marked executable but does not appear to an executable config.");
 		warning();
 		warning("If ${source} is intended to be an executable config file, please ensure it can");
@@ -2583,15 +2997,14 @@ sub _executable_dh_config_file_failed {
 # the package.  Under compat 9+ it may execute the file and use its
 # output instead.
 #
-# install_dh_config_file(SOURCE, TARGET[, MODE])
+# install_dh_config_file(SOURCE, TARGET)
 sub install_dh_config_file {
-	my ($source, $target, $mode) = @_;
-	$mode = 0644 if not defined($mode);
+	my ($source, $target) = @_;
 
 	if (!compat(8) and -x $source) {
 		my @sstat = stat(_) || error("cannot stat $source: $!");
 		open(my $tfd, '>', $target) || error("cannot open $target: $!");
-		chmod($mode, $tfd) || error("cannot chmod $target: $!");
+		chmod(0644, $tfd) || error("cannot chmod $target: $!");
 		open(my $sfd, '-|', $source) || error("cannot run $source: $!");
 		while (my $line = <$sfd>) {
 			print ${tfd} $line;
@@ -2603,7 +3016,7 @@ sub install_dh_config_file {
 		# Set the mtime (and atime) to ensure reproducibility.
 		utime($sstat[9], $sstat[9], $target);
 	} else {
-		_install_file_to_path($mode, $source, $target);
+		install_file($source, $target);
 	}
 	return 1;
 }
@@ -2613,13 +3026,13 @@ sub restore_file_on_clean {
 	my $bucket_index = 'debian/.debhelper/bucket/index';
 	my $bucket_dir = 'debian/.debhelper/bucket/files';
 	my $checksum;
-	install_dir($bucket_dir);
+	mkdirs($bucket_dir);
 	if ($file =~ m{^/}) {
 		error("restore_file_on_clean requires a path relative to the package dir");
 	}
 	$file =~ s{^\./}{}g;
 	$file =~ s{//++}{}g;
-	if ($file =~ m{^\.} or $file =~ m{/CVS/} or $file =~ m{/\.svn/}) {
+	if ($file =~ m{^\.} or $file =~ m{/CVS/} or $file =~ m{/\.}) {
 		# We do not want to smash a Vcs repository by accident.
 		warning("Attempt to store $file, which looks like a VCS file or");
 		warning("a hidden package file (like quilt's \".pc\" directory)");
@@ -2647,7 +3060,7 @@ sub restore_file_on_clean {
 		if (not $in_index) {
 			# Copy and then rename so we always have the full copy of
 			# the file in the correct place (if any at all).
-			doit('cp', '-an', '--reflink=auto', $file, "${bucket_dir}/${checksum}.tmp");
+			doit('cp', '-a', '--update=none', '--reflink=auto', $file, "${bucket_dir}/${checksum}.tmp");
 			rename_path("${bucket_dir}/${checksum}.tmp", "${bucket_dir}/${checksum}");
 			print {$fd} "${checksum} ${file}\n";
 		}
@@ -2676,7 +3089,7 @@ sub restore_all_files {
 		#    (otherwise, we would be missing some of the files and have to handle
 		#     that with scary warnings)
 		# 2) The file is always fully restored or in its "pre-restore" state.
-		doit('cp', '-an', '--reflink=auto', $bucket_file, "${bucket_file}.tmp");
+		doit('cp', '-a', '--update=none', '--reflink=auto', $bucket_file, "${bucket_file}.tmp");
 		rename_path("${bucket_file}.tmp", $stored_file);
 	}
 	close($fd);
@@ -2721,8 +3134,14 @@ sub log_installed_files {
 	my ($package, @patterns) = @_;
 
 	return if $dh{NO_ACT};
+	my $tool = $TOOL_NAME;
+	if (ref($package) eq 'HASH') {
+		my $options = $package;
+		$tool = $options->{'tool_name'} // error('Missing mandatory "tool_name" option for log_installed_files');
+		$package = $options->{'package'} // error('Missing mandatory "package" option for log_installed_files');
+	}
 
-	my $log = generated_file($package, 'installed-by-' . basename($0));
+	my $log = generated_file($package, 'installed-by-' . $tool);
 	open(my $fh, '>>', $log) or error("open $log: $!");
 	for my $src (@patterns) {
 		print $fh "$src\n";
@@ -2778,7 +3197,7 @@ sub is_so_or_exec_elf_file {
 	return 1;
 }
 
-sub _has_shbang_line {
+sub _has_shebang_line {
 	my ($file) = @_;
 	open(my $fd, '<', $file) or error("open $file: $!");
 	my $line = <$fd>;
@@ -2897,19 +3316,27 @@ sub compute_doc_main_package {
 	return $dh{DOC_MAIN_PACKAGE} if $dh{DOC_MAIN_PACKAGE};
 	# In compat 10 (and earlier), there is no auto-detection
 	return $doc_package if compat(10);
+	for my $field ('doc-main-package', 'x-doc-main-package') {
+		next if not exists($package_fields{$doc_package}{$field});
+		my $target_package = $package_fields{$doc_package}{$field};
+		if (not exists($package_fields{$target_package})) {
+			error("Invalid (X-)Doc-Main-Package for ${doc_package}: It points to the package ${target_package}, which is not listed in debian/control");
+		}
+		return $target_package;
+	}
 	my $target_package = $doc_package;
 	# If it is not a -doc package, then docs should be installed
 	# under its own package name.
 	return $doc_package if $target_package !~ s/-doc$//;
 	# FOO-doc hosts the docs for FOO; seems reasonable
-	return $target_package if exists($package_types{$target_package});
+	return $target_package if exists($package_fields{$target_package});
 	if ($doc_package =~ m/^lib./) {
 		# Special case, "libFOO-doc" can host docs for "libFOO-dev"
 		my $lib_dev = "${target_package}-dev";
-		return $lib_dev if exists($package_types{$lib_dev});
+		return $lib_dev if exists($package_fields{$lib_dev});
 		# Technically, we could go look for a libFOO<something>-dev,
 		# but atm. it is presumed to be that much of a corner case
-		# that it warrents an override.
+		# that it warrants an override.
 	}
 	# We do not know; make that clear to the caller
 	return;
@@ -2948,6 +3375,93 @@ sub assert_opt_is_known_package {
 	return 1;
 }
 
+my %_UNSUPPORTED_DPKG_FIELDS = (
+	'commands' => 'Commands',
+);
+
+sub dh_gencontrol_automatic_substvars {
+	my ($package, $substvars_file, $has_dbgsym) = @_;
+	return if not -f $substvars_file;
+
+	require Dpkg::Control;
+	require Dpkg::Control::Fields;
+	open(my $sfd, '+<', $substvars_file) or error("open $substvars_file: $!");
+	my @dep_fields = Dpkg::Control::Fields::field_list_pkg_dep();
+	push(@dep_fields, values(%_UNSUPPORTED_DPKG_FIELDS));
+	my %known_dep_fields = map { lc($_) => 1 } @dep_fields;
+	my (%field_vars, $needs_dbgsym);
+	while (my $line = <$sfd>) {
+		next if $line =~ m{^\s*(?:[#].*)?$};
+		chomp($line);
+		next if $line !~ m{(\w[-:0-9A-Za-z]*)([?!\$]?=)(?:.*)};
+		my $key = $1;
+		my $assignment = $2;
+		# Ignore `$=` because they will work without us doing anything (which in turn means
+		# we might not have to rewrite the file).
+		if ($assignment eq '$=') {
+			$needs_dbgsym = 1;
+			next;
+		}
+		# If there is "required" substvar, then it will not be used for the dbgsym.
+		$needs_dbgsym = 1 if $assignment eq '!=';
+		next if ($key !~ m/:([-0-9A-Za-z]+)$/);
+		my $field_name_lc = lc($1);
+		next if not exists($known_dep_fields{$field_name_lc});
+		my $substvar = '${' . $key . '}';
+		push(@{$field_vars{$field_name_lc}}, $substvar);
+	}
+	close($sfd);
+	return if not %field_vars and not $needs_dbgsym;
+
+	open(my $ocfd, '<', 'debian/control') or error("open debian/control: $!");
+	my $src_stanza = Dpkg::Control->new;
+	my $pkg_stanza;
+	$src_stanza->parse($ocfd, 'debian/control') or error("No source stanza!?");
+	while (1) {
+		$pkg_stanza = Dpkg::Control->new;
+		$pkg_stanza->parse($ocfd, 'debian/control') // error("EOF before the ${package} stanza appeared!?");
+		last if $pkg_stanza->{'Package'} eq $package;
+	}
+	close($ocfd);
+
+	my $rewritten_dctrl = generated_file($package, "rewritten-dctrl");
+	for my $field_name (@dep_fields) {
+		my $field_name_lc = lc($field_name);
+		# No merging required
+		next if not exists($field_vars{$field_name_lc});
+		my $field_value = $pkg_stanza->{$field_name};
+		my $merge_value = join(", ", @{$field_vars{$field_name_lc}});
+		if (defined($field_value) and $field_value !~ m{^\s*+$}) {
+			$field_value =~ s/,\s*$//;
+			$field_value .= ", ";
+			$field_value .= $merge_value;
+		} else {
+			$field_value = $merge_value;
+		}
+		my $output_field_name = $field_name;
+		if (exists($_UNSUPPORTED_DPKG_FIELDS{$field_name_lc})) {
+			$output_field_name = "XB-${output_field_name}";
+		}
+		$pkg_stanza->{$output_field_name} = $field_value;
+	}
+	open(my $wfd, '>', $rewritten_dctrl) or error("open ${rewritten_dctrl}: $!");
+	$src_stanza->output($wfd);
+	print {$wfd} "\n";
+	$pkg_stanza->output($wfd);
+	if ($has_dbgsym) {
+		my $dbgsym_stanza = Dpkg::Control->new;
+		# Minimal stanza to avoid substvars warnings. Most fields are still set
+		# via -D.
+		$dbgsym_stanza->{'Package'} = "${package}-dbgsym";
+		$dbgsym_stanza->{'Architecture'} = $pkg_stanza->{"Architecture"};
+		$dbgsym_stanza->{'Description'} = "debug symbols for ${package}";
+		print {$wfd} "\n";
+		$dbgsym_stanza->output($wfd);
+	}
+	close($wfd) or error("Failed to close/flush ${rewritten_dctrl}: $!");
+	return ($rewritten_dctrl, $has_dbgsym);
+}
+
 
 sub _internal_optional_file_args {
 	state $_disable_file_seccomp;
@@ -2964,6 +3478,12 @@ sub _internal_optional_file_args {
 	}
 	return('--no-sandbox') if $_disable_file_seccomp;
 	return;
+}
+
+sub assert_unsafe_execution_is_ok {
+	if (not $Debian::Debhelper::Dh_Lib::ALLOW_UNSAFE_EXECUTION) {
+		error("Internal error: The command did not want to allow unsafe execution, but was about to trigger it!");
+	}
 }
 
 1

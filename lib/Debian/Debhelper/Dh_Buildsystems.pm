@@ -30,7 +30,7 @@ our @BUILDSYSTEMS = (
 	"cmake+ninja",
 	"ant",
 	"qmake",
-	"qmake_qt4",
+	"qmake6",
 	"meson+ninja",
 	"ninja",
 );
@@ -38,9 +38,14 @@ our @BUILDSYSTEMS = (
 our @THIRD_PARTY_BUILDSYSTEMS = (
 	'maven',
 	'gradle',
+	'mkcmake',
+	'bmake',
+	'golang',
+	'fortran',
 );
 
-my $opt_buildsys;
+# Visible for dh_assistant's sake; not API for external tools!
+our $opt_buildsys;
 my $opt_sourcedir;
 my $opt_builddir;
 my $opt_list;
@@ -292,6 +297,7 @@ sub buildsystems_do {
 				TMPDIR  => 1,
 				CLEANUP => 1,
 			);
+			chmod(0700, $xdg_runtime_dir->dirname) or error("chmod(0700, $xdg_runtime_dir) failed: $!");
 			$ENV{'XDG_RUNTIME_DIR'} = $xdg_runtime_dir->dirname;
 		}
 		eval {
